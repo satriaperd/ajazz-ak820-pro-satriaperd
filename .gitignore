@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.DS_Store
+firmware/build/qmk_firmware-ak820pro/
+firmware/build/xpack-*/
+firmware/build/venv/
+firmware/build/out/
+.claude/
+
+# Dibuat ulang oleh skrip aset
+firmware/theme/pratinjau-*.png
+
+# Biner milik pihak lain: tetap di komputer, tidak dibagikan.
+# Sumber unduhan dan SHA-256 ada di firmware/README.md.
+firmware/stock/*.bin
+firmware/jackrabbit-0.7.0/ak820pro-via.bin
+firmware/jackrabbit-0.7.0/ak820pro-via-fpb.bin
+firmware/tools/sonixflasher-*/

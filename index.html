@@ -1,0 +1,667 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>AK820 Setup</title>
+    <script src="/theme.js"></script>
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <svg width="0" height="0" class="sprite" aria-hidden="true">
+      <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><circle cx="9" cy="9.5" r="1.4" /><path d="m4 17 4.5-4 3.5 3 3-2.5 5 4" /></symbol>
+      <symbol id="i-themes" viewBox="0 0 24 24"><path d="M14.5 5.5 18.5 9.5 10 18H6v-4z" /><path d="M4 21h16" /></symbol>
+      <symbol id="i-lighting" viewBox="0 0 24 24"><path d="M9 17.5h6M10 20.5h4" /><path d="M8.7 14.5a6 6 0 1 1 6.6 0c-.5.4-.8.9-.8 1.5h-5c0-.6-.3-1.1-.8-1.5z" /></symbol>
+      <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="4" /><rect x="7" y="6.5" width="10" height="8.5" rx="2" /></symbol>
+      <symbol id="i-macros" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="2" /><circle cx="18.5" cy="12" r="2" /><path d="M7.5 12h9M12 8.5v7" /></symbol>
+      <symbol id="i-system" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="12" rx="2.5" /><path d="M9 20h6" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.300l-1 1" /><path d="M14 10a4 4 0 0 0-5.700 0l-3 3A4 4 0 0 0 11 18.700l1-1" /></symbol>
+      <symbol id="i-test" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="16" rx="4" /><path d="m8.500 12 2.500 2.500 4.500-5" /></symbol>
+      <symbol id="i-health" viewBox="0 0 24 24"><path d="M3.500 12.500h4l2.500-6 4 11 2.500-5h4" /></symbol>
+      <symbol id="i-light" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" /><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4" /></symbol>
+      <symbol id="i-dark" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z" /></symbol>
+      <symbol id="i-swap" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4M8 14.5l4 4 4-4" /></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="m15.5 15.5 4.5 4.5" /></symbol>
+      <symbol id="i-unlink" viewBox="0 0 24 24"><path d="M8 4v4M16 4v4M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6zM12 17v4" /></symbol>
+      <symbol id="i-press" viewBox="0 0 24 24"><path d="M12 4v10M8 10.5l4 4 4-4M5 19h14" /></symbol>
+      <symbol id="i-release" viewBox="0 0 24 24"><path d="M12 15V5M8 8.5l4-4 4 4M5 19h14" /></symbol>
+      <symbol id="i-battery" viewBox="0 0 24 24"><rect x="3" y="7.5" width="15.5" height="9" rx="2.5" /><path d="M21 10.5v3M6.5 10.5v3M10 10.5v3" /></symbol>
+      <symbol id="i-profiles" viewBox="0 0 24 24"><path d="m12 4 8.5 4.5L12 13 3.5 8.5zM4 13l8 4.3 8-4.3" /></symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11" /></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 21 19.5H3z" /><path d="M12 10v4M12 16.9v.1" /></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 11v5M12 8v.1" /></symbol>
+    </svg>
+
+    <a class="skip" href="#main" data-t="skip"></a>
+
+    <aside class="side">
+      <p class="brand"><img src="/icon.svg" alt="" width="32" height="32" /><span data-t="appTitle"></span></p>
+
+      <button type="button" class="device" id="device" popovertarget="device-menu">
+        <svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg>
+        <span><b id="device-name"></b><small id="device-sub"></small></span>
+        <svg class="icon" aria-hidden="true"><use href="#i-swap" /></svg>
+      </button>
+      <div popover id="device-menu" class="menu" data-t-label="device">
+        <p id="known-title" data-t="deviceKnown"></p>
+        <div id="known" role="group" aria-labelledby="known-title"></div>
+        <button type="button" id="device-search"><svg class="icon" aria-hidden="true"><use href="#i-search" /></svg><span data-t="deviceSearch"></span></button>
+        <button type="button" id="device-off"><svg class="icon" aria-hidden="true"><use href="#i-unlink" /></svg><span data-t="deviceDisconnect"></span></button>
+      </div>
+
+      <nav id="nav" data-t-label="navLabel">
+        <span class="marker" id="marker" aria-hidden="true"></span>
+        <div class="group">
+          <p id="g-screen" data-t="groupScreen"></p>
+          <ul aria-labelledby="g-screen">
+            <li data-for="stock"><a href="#clock"><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><span data-t="navClock"></span></a></li>
+            <li data-for="jackrabbit"><a href="#home"><svg class="icon" aria-hidden="true"><use href="#i-system" /></svg><span data-t="navHome"></span></a></li>
+            <li data-for="stock"><a href="#image"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg><span data-t="navImage"></span></a></li>
+            <li data-for="stock"><a href="#themes"><svg class="icon" aria-hidden="true"><use href="#i-themes" /></svg><span data-t="navThemes"></span><small data-t="notPossible"></small></a></li>
+          </ul>
+        </div>
+        <div class="group">
+          <p id="g-keyboard" data-t="groupKeyboard"></p>
+          <ul aria-labelledby="g-keyboard">
+            <li data-for="jackrabbit"><a href="#lights"><svg class="icon" aria-hidden="true"><use href="#i-lighting" /></svg><span data-t="navLighting"></span></a></li>
+            <li data-for="jackrabbit"><a href="#remap"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span data-t="navKeys"></span></a></li>
+            <li data-for="jackrabbit"><a href="#power"><svg class="icon" aria-hidden="true"><use href="#i-battery" /></svg><span data-t="navPower"></span></a></li>
+            <li data-for="jackrabbit"><a href="#link"><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg><span data-t="navLink"></span></a></li>
+            <li data-for="stock"><a href="#lighting"><svg class="icon" aria-hidden="true"><use href="#i-lighting" /></svg><span data-t="navLighting"></span></a></li>
+            <li data-for="stock"><a href="#keys"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span data-t="navKeys"></span></a></li>
+            <li data-for="stock"><a href="#macros"><svg class="icon" aria-hidden="true"><use href="#i-macros" /></svg><span data-t="navMacros"></span></a></li>
+          </ul>
+        </div>
+        <div class="group">
+          <p id="g-more" data-t="groupMore"></p>
+          <ul aria-labelledby="g-more">
+            <li data-for="jackrabbit"><a href="#profiles"><svg class="icon" aria-hidden="true"><use href="#i-profiles" /></svg><span data-t="navProfiles"></span></a></li>
+            <li><a href="#test"><svg class="icon" aria-hidden="true"><use href="#i-test" /></svg><span data-t="navTest"></span></a></li>
+            <li data-for="jackrabbit"><a href="#diagnostics"><svg class="icon" aria-hidden="true"><use href="#i-health" /></svg><span data-t="navDiagnostics"></span></a></li>
+          </ul>
+        </div>
+      </nav>
+
+      <div class="prefs">
+        <fieldset class="seg seg-icons" id="theme">
+          <legend data-t="theme"></legend>
+          <div>
+            <label><input type="radio" name="theme" value="system" data-t-label="themeSystem" checked /><svg class="icon" aria-hidden="true"><use href="#i-system" /></svg></label>
+            <label><input type="radio" name="theme" value="light" data-t-label="themeLight" /><svg class="icon" aria-hidden="true"><use href="#i-light" /></svg></label>
+            <label><input type="radio" name="theme" value="dark" data-t-label="themeDark" /><svg class="icon" aria-hidden="true"><use href="#i-dark" /></svg></label>
+          </div>
+        </fieldset>
+      </div>
+    </aside>
+
+    <main id="main" tabindex="-1">
+      <div class="topbar">
+        <div class="link"><p class="status" id="status" role="status"><span class="lamp"></span><span id="status-text"></span></p>
+          <button type="button" class="cap cap-small" id="spec-open" hidden><svg class="icon" aria-hidden="true"><use href="#i-info" /></svg><span data-t="specOpen"></span></button></div>
+        <select id="lang" data-t-label="language"></select>
+      </div>
+
+      <div class="page" id="page">
+        <header>
+          <h1 id="title" tabindex="-1"></h1>
+          <p id="lead"></p>
+        </header>
+
+        <section class="blank" id="blank" aria-labelledby="blank-title" hidden>
+          <svg class="unplugged" viewBox="0 0 360 150" aria-hidden="true">
+            <g class="plug"><path d="M-10 75h70" class="cord" /><rect x="58" y="60" width="34" height="30" rx="7" class="body" /><rect x="92" y="67" width="16" height="16" rx="3" class="tip" /></g>
+            <rect x="142" y="26" width="206" height="98" rx="16" class="body" />
+            <rect x="142" y="66" width="9" height="18" rx="2" class="port" />
+            <g class="caps"><path d="M166 50h118M166 70h142M166 90h142M166 108h30M206 108h70M286 108h22" /></g>
+            <rect x="296" y="38" width="34" height="22" rx="6" class="port" /><circle cx="306" cy="49" r="1.8" class="dot" /><circle cx="313" cy="49" r="1.8" class="dot" /><circle cx="320" cy="49" r="1.8" class="dot" />
+          </svg>
+          <h2 id="blank-title"></h2>
+          <p id="blank-body"></p>
+          <ol id="connect-steps">
+            <li data-t="connectStep1"></li>
+            <li data-t="connectStep2"></li>
+            <li data-t="connectStep3"></li>
+          </ol>
+          <button type="button" class="cap cap-cta cap-wide" id="connect"></button>
+        </section>
+
+        <div class="work" id="work">
+          <div class="controls">
+            <div id="image-options" class="stack">
+              <div>
+                <div class="row">
+                  <button type="button" class="cap" id="pick"></button>
+                  <span id="file-name"></span>
+                </div>
+                <p class="hint" data-t="fileTypes"></p>
+                <input type="file" id="file" accept="image/gif,image/png,image/jpeg,image/webp" hidden />
+              </div>
+              <div id="options" class="stack" hidden>
+                <fieldset class="seg">
+                  <legend data-t="fit"></legend>
+                  <div>
+                    <label><input type="radio" name="fit" value="cover" checked /><span data-t="fitCover"></span></label>
+                    <label><input type="radio" name="fit" value="contain" /><span data-t="fitContain"></span></label>
+                  </div>
+                </fieldset>
+                <fieldset class="seg" id="frames-field">
+                  <legend data-t="frames"></legend>
+                  <div>
+                    <label><input type="radio" name="frames" value="30" /><span>30</span></label>
+                    <label><input type="radio" name="frames" value="60" checked /><span>60</span></label>
+                    <label><input type="radio" name="frames" value="100" /><span>100</span></label>
+                    <label><input type="radio" name="frames" value="140" /><span>140</span></label>
+                  </div>
+                  <p class="hint" data-t="framesHint"></p>
+                </fieldset>
+                <p id="summary"></p>
+              </div>
+            </div>
+
+            <label class="switch" id="auto-row">
+              <input type="checkbox" role="switch" data-auto-sync aria-describedby="auto-hint" />
+              <span><b data-t="autoSync"></b><span class="hint" id="auto-hint" data-t="autoSyncHint"></span></span>
+            </label>
+
+            <div class="send" id="send-box">
+              <button type="button" class="cap cap-primary cap-wide" id="send"></button>
+              <div id="progress-box" hidden>
+                <progress id="progress" max="100" value="0" aria-labelledby="progress-text"></progress>
+                <p id="progress-text"></p>
+              </div>
+              <p class="hint" id="send-note"></p>
+            </div>
+          </div>
+
+          <figure>
+            <div class="bezel" id="drop">
+              <canvas id="preview" width="128" height="128" role="img"></canvas>
+              <div class="face" id="face" aria-hidden="true">
+                <p class="time" id="face-time"><span></span><span></span><i>:</i><span></span><span></span></p>
+                <p class="date" id="date"></p>
+              </div>
+              <p class="empty" id="empty"></p>
+            </div>
+            <figcaption class="hint" data-t="previewCaption"></figcaption>
+          </figure>
+        </div>
+
+        <section class="wide" id="lighting-page" hidden>
+          <fieldset id="light-form" class="stack plain">
+            <fieldset class="seg narrow">
+              <legend class="unseen" data-t="lightMode"></legend>
+              <div>
+                <label><input type="radio" name="light-tab" value="effect" /><span data-t="tabEffect"></span></label>
+                <label><input type="radio" name="light-tab" value="keys" /><span data-t="tabPerKey"></span></label>
+              </div>
+            </fieldset>
+            <figure>
+              <div class="board" id="light-board"><div id="light-keys" role="group" data-t-label="boardKeys"></div></div>
+              <figcaption class="hint" id="light-caption"></figcaption>
+            </figure>
+            <div class="columns">
+              <div class="stack">
+                <fieldset id="effect-box">
+                  <legend data-t="effect"></legend>
+                  <div class="chips" id="effects"></div>
+                </fieldset>
+                <fieldset id="paint-box">
+                  <legend data-t="colorMode"></legend>
+                  <div class="palette" id="paint-colors"></div>
+                  <button type="button" class="cap" id="paint-all" data-t="paintAll"></button>
+                </fieldset>
+              </div>
+              <div class="stack">
+                <fieldset class="seg" id="color-box">
+                  <legend data-t="colorMode"></legend>
+                  <div>
+                <label><input type="radio" name="rainbow" value="1" /><span data-t="colorRainbow"></span></label>
+                <label><input type="radio" name="rainbow" value="0" /><span data-t="colorOne"></span></label>
+                  </div>
+                  <div class="palette" id="light-colors"></div>
+                </fieldset>
+                <div class="stack" id="levels">
+                  <label class="level"><span data-t="brightness"></span><output id="brightness-value"></output><input type="range" id="brightness" min="1" max="5" step="1" /></label>
+                  <label class="level" id="speed-row"><span data-t="speed"></span><output id="speed-value"></output><input type="range" id="speed" min="1" max="5" step="1" /></label>
+                </div>
+                <fieldset class="seg" id="direction-box">
+                  <legend data-t="direction"></legend>
+                  <div>
+                <label><input type="radio" name="direction" value="0" /><span data-t="dirLeft"></span></label>
+                <label><input type="radio" name="direction" value="3" /><span data-t="dirRight"></span></label>
+                <label><input type="radio" name="direction" value="2" /><span data-t="dirUp"></span></label>
+                <label><input type="radio" name="direction" value="1" /><span data-t="dirDown"></span></label>
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+          </fieldset>
+          <div class="send bar">
+            <button type="button" class="cap cap-primary cap-wide" id="light-send"></button>
+            <p class="hint" id="light-note" role="status"></p>
+          </div>
+        </section>
+
+        <section class="wide" id="keys-page" hidden>
+          <fieldset id="keys-form" class="stack plain">
+            <fieldset class="seg narrow">
+              <legend class="unseen" data-t="layer"></legend>
+              <div>
+                <label><input type="radio" name="layer" value="base" /><span data-t="layerBase"></span></label>
+                <label><input type="radio" name="layer" value="fn" /><span data-t="layerFn"></span></label>
+              </div>
+            </fieldset>
+            <div class="board" id="keys-board"><div id="keys-keys" role="group" data-t-label="boardKeys"></div></div>
+            <section class="editor" id="key-editor">
+              <div id="key-prompt"><h2 data-t="keyPrompt"></h2><p class="hint" data-t="keyPromptBody"></p></div>
+              <div id="key-form" class="stack" hidden>
+                <h2 id="key-title"></h2>
+                <fieldset class="seg">
+                  <legend class="unseen" data-t="keysTitle"></legend>
+                  <div>
+                <label><input type="radio" name="act" value="default" /><span data-t="actDefault"></span></label>
+                <label><input type="radio" name="act" value="key" /><span data-t="actKey"></span></label>
+                <label><input type="radio" name="act" value="media" /><span data-t="actMedia"></span></label>
+                <label><input type="radio" name="act" value="mouse" /><span data-t="actMouse"></span></label>
+                <label><input type="radio" name="act" value="macro" /><span data-t="actMacro"></span></label>
+                <label><input type="radio" name="act" value="off" /><span data-t="actOff"></span></label>
+                  </div>
+                </fieldset>
+                <p class="hint" data-act="default" data-t="actDefaultHint"></p>
+                <div class="pair" data-act="key">
+                  <fieldset class="seg">
+                    <legend data-t="mods"></legend>
+                    <div>
+                      <label><input type="checkbox" name="mod" value="1" /><span>⌃ Control</span></label>
+                      <label><input type="checkbox" name="mod" value="4" /><span>⌥ Option</span></label>
+                      <label><input type="checkbox" name="mod" value="2" /><span>⇧ Shift</span></label>
+                      <label><input type="checkbox" name="mod" value="8" /><span>⌘ Command</span></label>
+                    </div>
+                  </fieldset>
+                  <label class="field"><span data-t="pickKey"></span><select id="act-key"></select></label>
+                </div>
+                <label class="field" data-act="media"><span data-t="pickMedia"></span><select id="act-media"></select></label>
+                <label class="field" data-act="mouse"><span data-t="pickMouse"></span><select id="act-mouse"></select></label>
+                <div class="stack" data-act="macro">
+                  <label class="field"><span data-t="pickMacro"></span><select id="act-macro"></select></label>
+                  <fieldset class="seg">
+                    <legend data-t="macroMode"></legend>
+                    <div>
+                      <label><input type="radio" name="macro-mode" value="0" /><span data-t="macroOnce"></span></label>
+                      <label><input type="radio" name="macro-mode" value="1" /><span data-t="macroTimes"></span></label>
+                      <label><input type="radio" name="macro-mode" value="2" /><span data-t="macroToggle"></span></label>
+                      <label><input type="radio" name="macro-mode" value="3" /><span data-t="macroHold"></span></label>
+                    </div>
+                  </fieldset>
+                  <label class="field short" id="macro-count-row"><span data-t="macroRepeat"></span><input type="number" id="macro-count" min="1" max="255" value="2" /></label>
+                </div>
+                <p class="hint" data-act="off" data-t="actOffHint"></p>
+              </div>
+            </section>
+          </fieldset>
+          <div class="send bar">
+            <button type="button" class="cap cap-primary cap-wide" id="keys-send"></button>
+            <p id="keys-note" role="status"></p>
+            <div class="row">
+              <button type="button" class="cap" id="keys-undo" data-t="undo"></button>
+              <button type="button" class="cap" id="keys-reset" data-t="resetKeys"></button>
+            </div>
+            <p class="hint" data-t="keysUnread"></p>
+          </div>
+        </section>
+
+        <section class="wide" id="macros-page" hidden>
+          <div class="invite" id="macro-none">
+            <h2 data-t="macroNoneTitle"></h2>
+            <p class="hint" data-t="macroNoneBody"></p>
+            <button type="button" class="cap cap-primary" id="macro-first" data-t="macroCreate"></button>
+          </div>
+          <fieldset id="macros-form" class="plain">
+            <div class="macro-work" id="macro-work">
+              <div class="macro-side">
+                <div class="macro-list" id="macro-list" role="group" data-t-label="navMacros"></div>
+                <button type="button" class="cap" id="macro-create" data-t="macroCreate"></button>
+                <label class="memory"><span class="hint" id="macro-memory-text"></span><meter id="macro-memory" min="0" max="100" high="85"></meter></label>
+              </div>
+              <section class="editor stack" id="macro-editor">
+                <label class="field"><span data-t="macroName"></span><input type="text" id="macro-name" autocomplete="off" spellcheck="false" /></label>
+                <fieldset class="seg">
+                  <legend data-t="macroAdd"></legend>
+                  <div>
+                    <label><input type="radio" name="macro-add" value="record" checked /><span data-t="macroAddRecord"></span></label>
+                    <label><input type="radio" name="macro-add" value="text" /><span data-t="macroAddText"></span></label>
+                    <label><input type="radio" name="macro-add" value="tap" /><span data-t="macroAddTap"></span></label>
+                  </div>
+                </fieldset>
+                <div class="add" data-add="record">
+                  <button type="button" class="cap" id="macro-record"></button>
+                  <p class="hint" id="macro-record-hint" role="status"></p>
+                </div>
+                <div class="add" data-add="text">
+                  <label class="field"><span data-t="macroText"></span><textarea id="macro-text" rows="3" spellcheck="false"></textarea></label>
+                  <button type="button" class="cap" id="macro-type" data-t="macroAppend"></button>
+                  <p class="hint" data-t="macroTextHint"></p>
+                </div>
+                <div class="add" data-add="tap">
+                  <fieldset class="seg"><legend data-t="mods"></legend><div id="macro-mods"></div></fieldset>
+                  <label class="field"><span data-t="pickKey"></span><select id="macro-key"></select></label>
+                  <button type="button" class="cap" id="macro-tap" data-t="macroAppend"></button>
+                </div>
+                <div>
+                  <h2 id="macro-count-label"></h2>
+                  <p class="hint" id="macro-steps-none" data-t="macroStepsNone"></p>
+                  <div id="macro-steps-box">
+                    <ol class="steps" id="macro-steps"></ol>
+                    <div class="row">
+                      <label class="same"><span data-t="macroSameWait"></span><input type="number" id="macro-wait" min="10" max="10000" value="30" /> ms</label>
+                      <button type="button" class="cap" id="macro-same" data-t="macroApply"></button>
+                      <button type="button" class="cap" id="macro-clear" data-t="macroClear"></button>
+                    </div>
+                  </div>
+                </div>
+                <div class="row">
+                  <button type="button" class="cap" id="macro-assign" data-t="macroAssign"></button>
+                  <button type="button" class="cap danger" id="macro-delete" data-t="macroDelete"></button>
+                </div>
+              </section>
+            </div>
+          </fieldset>
+          <div class="send bar" id="macros-bar">
+            <button type="button" class="cap cap-primary cap-wide" id="macros-send"></button>
+            <p id="macros-note" role="status"></p>
+            <p class="hint" data-t="macrosUnread"></p>
+          </div>
+        </section>
+
+        <section class="work" id="home-page" hidden>
+          <fieldset class="stack plain" data-board>
+            <section class="panel">
+              <h2 data-t="navClock"></h2>
+              <fieldset class="seg">
+                <legend data-t="clockFormat"></legend>
+                <div>
+                  <label><input type="radio" name="clock-format" value="24" /><span data-t="format24"></span></label>
+                  <label><input type="radio" name="clock-format" value="12" /><span data-t="format12"></span></label>
+                  <label id="format-date"><input type="radio" name="clock-format" value="date" /><span data-t="clock3"></span></label>
+                  <label><input type="radio" name="clock-format" value="off" /><span data-t="clock2"></span></label>
+                </div>
+              </fieldset>
+              <label class="switch"><input type="checkbox" role="switch" id="clock-seconds" /><span data-t="secondsShown"></span></label>
+              <label class="switch" id="board-date"><input type="checkbox" role="switch" data-field="date" /><span data-t="dateShown"></span></label>
+              <div class="split">
+                <label class="switch">
+                  <input type="checkbox" role="switch" data-auto-sync aria-describedby="home-auto-hint" />
+                  <span><b data-t="autoSync"></b><span class="hint" id="home-auto-hint" data-t="autoSyncHint"></span></span>
+                </label>
+                <div class="beside"><button type="button" class="cap cap-primary" id="home-sync"></button><p class="hint" id="home-synced"></p></div>
+              </div>
+            </section>
+            <section class="panel">
+              <h2 data-t="musicShown"></h2>
+              <fieldset class="seg"><legend class="unseen" data-t="musicShown"></legend><div data-choice="music"></div></fieldset>
+              <p class="hint" data-t="musicHint"></p>
+            </section>
+            <section class="panel">
+              <h2 data-t="specBattery"></h2>
+              <fieldset class="seg"><legend class="unseen" data-t="readoutShown"></legend><div data-choice="readout"></div></fieldset>
+              <p class="hint" id="readout-unknown" data-t="readoutUnknown" hidden></p>
+            </section>
+            <section class="panel">
+              <h2 data-t="specScreen"></h2>
+              <label class="level"><span data-t="screenBrightness"></span><output data-of="screen"></output><input type="range" min="0" max="100" step="1" data-field="screen" /></label>
+              <fieldset class="seg" id="board-font"><legend data-t="fontSize"></legend><div data-choice="font"></div></fieldset>
+              <fieldset class="seg"><legend data-t="orientation"></legend><div data-choice="orientation"></div><p class="hint" data-t="orientationHint"></p></fieldset>
+            </section>
+          </fieldset>
+          <figure>
+            <div class="bezel" id="home-bezel">
+              <canvas id="home-preview" width="128" height="128" role="img" data-t-label="previewHome"></canvas>
+              <div class="face" id="home-face" aria-hidden="true" hidden><p class="board-time" id="home-text"></p></div>
+            </div>
+            <fieldset class="seg" id="home-view">
+              <legend class="unseen" data-t="previewShows"></legend>
+              <div>
+                <label><input type="radio" name="home-view" value="clock" checked /><span data-t="navClock"></span></label>
+                <label><input type="radio" name="home-view" value="song" /><span data-t="previewSong"></span></label>
+              </div>
+            </fieldset>
+            <figcaption class="hint" data-t="previewLive"></figcaption>
+          </figure>
+        </section>
+
+        <section class="wide" id="lights-page" hidden>
+          <fieldset class="columns plain" data-board>
+            <div class="stack">
+              <section class="panel">
+                <label class="switch"><input type="checkbox" role="switch" data-field="lights" /><span><b data-t="lightsOn"></b><span class="hint" id="board-dark" data-t="lightsOffHint" hidden></span></span></label>
+                <fieldset class="plain" data-lit><legend data-t="effect"></legend><div class="chips" data-choice="effect"></div></fieldset>
+              </section>
+              <section class="panel" data-lit>
+                <div class="tuned"><span class="now" id="board-now" aria-hidden="true"></span><div><h2 data-t="colorMode"></h2><p class="hint" id="color-hint" role="status"></p></div></div>
+                <div class="palette" id="board-colors" role="group" data-t-label="colorMode"></div>
+                <label id="hue-row" class="level hue"><span data-t="hue"></span><output data-of="hue"></output><input type="range" min="0" max="255" step="1" data-field="hue" /></label>
+                <label class="level hue" id="second-row"><span data-t="secondColor"></span><output id="second-value"></output><input type="range" min="0" max="255" step="1" id="second-hue" /></label>
+                <label class="level"><span data-t="saturation"></span><output data-of="saturation"></output><input type="range" min="0" max="255" step="1" data-field="saturation" /></label>
+              </section>
+            </div>
+            <div class="stack">
+              <section class="panel" data-lit>
+                <h2 data-t="lightLevels"></h2>
+                <label class="level"><span data-t="brightness"></span><output data-of="brightness"></output><input type="range" min="0" max="255" step="1" data-field="brightness" /></label>
+                <label id="board-speed" class="level"><span data-t="speed"></span><output data-of="speed"></output><input type="range" min="0" max="255" step="1" data-field="speed" /></label>
+              </section>
+              <section class="panel">
+                <div><h2 data-t="indicators"></h2><p class="hint" data-t="indicatorsHint"></p></div>
+                <label class="level"><span data-t="locksLight"></span><output data-of="locks"></output><input type="range" min="0" max="100" step="1" data-field="locks" /></label>
+                <label class="level"><span data-t="chargingLight"></span><output data-of="charging"></output><input type="range" min="0" max="100" step="1" data-field="charging" /></label>
+              </section>
+            </div>
+          </fieldset>
+        </section>
+
+        <section class="wide" id="remap-page" hidden>
+          <div class="fixes" id="remap-fixes" hidden>
+            <section class="panel split" id="fix-right">
+              <div><h2 data-t="fixRight"></h2><p class="hint" data-t="fixRightBody"></p></div>
+              <button type="button" class="cap cap-primary" id="fix-right-apply" data-t="fixRightApply"></button>
+            </section>
+            <section class="panel split" id="fix-knob">
+              <div><h2 data-t="fixKnob"></h2><p class="hint" data-t="fixKnobBody"></p></div>
+              <button type="button" class="cap cap-primary" id="fix-knob-apply" data-t="fixKnobApply"></button>
+            </section>
+          </div>
+          <div class="split">
+            <div class="beside">
+              <fieldset class="seg"><legend class="unseen" data-t="layer"></legend><div><label><input type="radio" name="remap-layer" value="base" checked /><span data-t="layerBase"></span></label><label><input type="radio" name="remap-layer" value="fn" /><span data-t="layerFn"></span></label></div></fieldset>
+              <fieldset class="seg"><legend class="unseen" data-t="specSystem"></legend><div><label><input type="radio" name="remap-side" value="mac" checked /><span>Mac</span></label><label><input type="radio" name="remap-side" value="windows" /><span>Windows</span></label></div></fieldset>
+            </div>
+            <button type="button" class="cap" id="remap-undo" data-t="undoLast"></button>
+          </div>
+          <p class="hint" id="remap-reading" data-t="readingBoard" role="status"></p>
+          <div class="board" id="remap-board"><div id="remap-keys" role="group" data-t-label="boardKeys"></div></div>
+          <section class="editor" id="remap-editor">
+            <div id="remap-prompt"><h2 data-t="keyPrompt"></h2><p class="hint" data-t="remapPrompt"></p></div>
+            <div id="remap-form" class="stack" hidden>
+              <h2 id="remap-title"></h2>
+              <fieldset class="seg narrow" id="remap-part"><legend class="unseen" data-t="testKnob"></legend><div><label><input type="radio" name="remap-part" value="press" checked /><span data-t="knobPressShort"></span></label><label><input type="radio" name="remap-part" value="left" /><span data-t="knobLeftShort"></span></label><label><input type="radio" name="remap-part" value="right" /><span data-t="knobRightShort"></span></label></div></fieldset>
+              <p id="remap-locked" hidden></p>
+              <fieldset class="plain stack" id="remap-change">
+                <fieldset class="seg"><legend class="unseen" data-t="keysTitle"></legend><div><label><input type="radio" name="remap-kind" value="key" /><span data-t="actKey"></span></label><label><input type="radio" name="remap-kind" value="media" /><span data-t="actMedia"></span></label><label><input type="radio" name="remap-kind" value="board" /><span data-t="actBoard"></span></label><label id="remap-same"><input type="radio" name="remap-kind" value="same" /><span data-t="actSame"></span></label><label><input type="radio" name="remap-kind" value="off" /><span data-t="actOff"></span></label></div></fieldset>
+                <p id="remap-other" hidden></p>
+                <div class="pair" data-kind="key">
+                  <fieldset class="seg">
+                    <legend data-t="mods"></legend>
+                    <div>
+                      <label><input type="checkbox" name="remap-mod" value="1" /><span>⌃ Control</span></label>
+                      <label><input type="checkbox" name="remap-mod" value="4" /><span>⌥ Option</span></label>
+                      <label><input type="checkbox" name="remap-mod" value="2" /><span>⇧ Shift</span></label>
+                      <label><input type="checkbox" name="remap-mod" value="8" /><span>⌘ Command</span></label>
+                    </div>
+                  </fieldset>
+                  <label class="field"><span data-t="pickKey"></span><select id="remap-key"></select></label>
+                </div>
+                <label class="field" data-kind="media"><span data-t="pickMedia"></span><select id="remap-media"></select></label>
+                <label class="field" data-kind="board"><span data-t="pickBoard"></span><select id="remap-function"></select></label>
+                <p class="hint" data-kind="same" data-t="actSameHint"></p>
+                <p class="hint" data-kind="off" data-t="actOffHint"></p>
+              </fieldset>
+            </div>
+          </section>
+          <fieldset class="panel plain bar" id="caps-box">
+            <fieldset class="seg">
+              <legend data-t="capsWorks"></legend>
+              <div>
+                <label><input type="radio" name="caps-role" value="caps" /><span data-t="capsNormal"></span></label>
+                <label><input type="radio" name="caps-role" value="fn" /><span data-t="capsFn"></span></label>
+              </div>
+            </fieldset>
+            <p id="caps-other" data-t="capsOther" hidden></p>
+            <p class="hint" data-t="capsHint"></p>
+          </fieldset>
+          <section class="panel" id="iso-help" hidden>
+            <div><h2 data-t="isoTitle"></h2><p class="hint" data-t="isoBody"></p></div>
+            <ol><li data-t="iso1"></li><li data-t="iso2"></li><li data-t="iso3"></li></ol>
+            <p class="hint" data-t="isoNote"></p>
+          </section>
+        </section>
+
+        <section class="wide" id="power-page" hidden>
+          <div class="columns">
+            <fieldset class="plain panel" data-board>
+              <fieldset><legend data-t="powerMode"></legend><div class="cards" data-choice="power"></div></fieldset>
+            </fieldset>
+            <section class="panel cell"><h2 data-t="specBattery"></h2><p id="board-battery"></p><meter id="board-meter" min="0" max="100" low="15" optimum="100" data-t-label="specBattery" hidden></meter><p id="board-full" hidden></p><p class="hint" id="board-charge-hint" hidden></p></section>
+          </div>
+        </section>
+
+        <section class="wide" id="link-page" hidden>
+          <ul class="ways">
+            <li class="panel" id="way-usb"><h2><span data-t="wayUsb"></span><small id="usb-now" data-t="deviceCurrent" hidden></small></h2><p data-t="wayUsbBody"></p></li>
+            <li class="panel" id="way-dongle"><h2 data-t="wayDongle"></h2><p data-t="wayDongleBody"></p></li>
+            <li class="panel" id="way-bluetooth">
+              <h2 data-t="wayBluetooth"></h2>
+              <ol>
+                <li data-t="bt1"></li>
+                <li><span data-t="bt2"></span> <span class="combo"><kbd>Fn</kbd> + <kbd>Q</kbd></span> (BT1), <span class="combo"><kbd>Fn</kbd> + <kbd>W</kbd></span> (BT2), <span class="combo"><kbd>Fn</kbd> + <kbd>E</kbd></span> (BT3).</li>
+                <li data-t="bt3"></li>
+              </ol>
+            </li>
+          </ul>
+          <p id="link-wireless" role="status" hidden></p>
+          <p class="hint" data-t="linkHint"></p>
+        </section>
+
+        <section class="wide" id="profiles-page" hidden>
+          <fieldset class="stack plain" data-board>
+            <section class="panel">
+              <form class="row" id="profile-form">
+                <label class="field"><span data-t="profileName"></span><input type="text" id="profile-name" maxlength="12" autocomplete="off" /></label>
+                <button type="submit" class="cap cap-primary" id="profile-save"></button>
+                <span class="hint" id="profile-room"></span>
+              </form>
+              <p id="profile-none" data-t="profileNone" hidden></p>
+              <ul class="profiles" id="profile-list"></ul>
+            </section>
+            <section class="panel split">
+              <div><h2 data-t="resetSettings"></h2><p class="hint" data-t="resetHint"></p></div>
+              <button type="button" class="cap danger" id="reset-settings" data-t="resetButton"></button>
+            </section>
+          </fieldset>
+        </section>
+
+        <section class="wide" id="test-page" hidden>
+          <div class="split">
+            <div class="score"><p><b id="test-count"></b></p><progress id="test-progress" value="0" aria-labelledby="test-count"></progress></div>
+            <div class="beside"><button type="button" class="cap" id="test-reset" data-t="testReset"></button><button type="button" class="cap" id="test-toggle"></button></div>
+          </div>
+          <div class="board" id="test-board"><div id="test-keys" role="group" data-t-label="boardKeys"></div></div>
+          <p class="say" id="test-say" role="status"></p>
+          <ul class="legend">
+            <li><span class="key held"></span><span data-t="testHeld"></span></li>
+            <li><span class="key passed"></span><span data-t="testPassed"></span></li>
+            <li><span class="key"></span><span data-t="testWaiting"></span></li>
+          </ul>
+          <section class="bar notes"><h2 data-t="testHiddenTitle"></h2><p id="test-hidden"></p><p class="hint" data-t="testKeysHint"></p></section>
+        </section>
+
+        <section class="wide" id="diagnostics-page" hidden>
+          <div class="columns">
+            <div class="stack">
+              <section class="panel">
+                <h2 data-t="healthTitle"></h2>
+                <dl class="facts" id="health-list"></dl>
+                <div class="row"><button type="button" class="cap" id="health-reset" data-t="healthReset"></button><button type="button" class="cap" id="diagnostics-spec" data-t="specAll"></button></div>
+              </section>
+              <section class="panel">
+                <div><h2 data-t="bootTitle"></h2><p class="hint" data-t="bootBody"></p></div>
+                <ol>
+                  <li data-t="boot1"></li>
+                  <li><span data-t="boot2"></span> <span class="combo"><kbd>Fn</kbd> + <kbd>Esc</kbd></span>.</li>
+                  <li data-t="boot3"></li>
+                </ol>
+                <p class="hint" data-t="bootExit"></p>
+              </section>
+            </div>
+            <div class="stack">
+              <section class="panel">
+                <h2 data-t="shortcuts"></h2>
+                <dl class="facts" id="shortcuts">
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd></span></dt><dd data-t="keyBt"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd></span> <span data-t="keyHold"></span></dt><dd data-t="keyPair"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>R</kbd></span></dt><dd data-t="keyDongle"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>X</kbd></span></dt><dd data-t="keyLights"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>\</kbd></span></dt><dd data-t="effect"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>←</kbd> <kbd>→</kbd></span></dt><dd data-t="hue"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>↑</kbd> <kbd>↓</kbd></span></dt><dd data-t="keyBrightness"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>,</kbd> <kbd>.</kbd></span></dt><dd data-t="saturation"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>;</kbd> <kbd>'</kbd></span></dt><dd data-t="keySpeed"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Home</kbd> <kbd>PgDn</kbd></span></dt><dd data-t="screenBrightness"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>PgUp</kbd></span></dt><dd data-t="keyScreen"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>C</kbd></span></dt><dd data-t="keyClock"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>M</kbd></span></dt><dd data-t="keyMusic"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>B</kbd></span></dt><dd data-t="powerMode"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>A</kbd> <kbd>S</kbd></span></dt><dd data-t="keyProfile"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Tab</kbd></span></dt><dd data-t="navCaps"></dd>
+                  <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Esc</kbd></span></dt><dd data-t="bootTitle"></dd>
+                </dl>
+              </section>
+              <section class="panel">
+                <h2 data-t="credits"></h2>
+                <p class="hint" data-t="creditsBody"></p>
+                <p><a href="https://github.com/jdlien/ak820-pro" target="_blank" rel="noopener noreferrer">jdlien/ak820-pro</a><br /><a href="https://github.com/fpb/ajazz-ak820-pro" target="_blank" rel="noopener noreferrer">fpb/ajazz-ak820-pro</a></p>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <section class="later" id="later" hidden>
+          <h2 data-t="themesWhy"></h2>
+          <p data-t="themesWhyBody"></p>
+          <a class="cap" href="#image" data-t="themesInstead"></a>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="spec" class="sheet" aria-labelledby="spec-title">
+      <header><h2 id="spec-title" data-t="specTitle"></h2><button type="button" class="close" id="spec-close" data-t-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button></header>
+      <div class="spec-body" id="spec-body"></div>
+      <footer><button type="button" class="cap" id="spec-copy" data-t="specCopy"></button><span class="hint" id="spec-copied" role="status"></span></footer>
+    </dialog>
+    <dialog id="ask" class="sheet ask" aria-labelledby="ask-title">
+      <form id="ask-form">
+        <h2 id="ask-title"></h2>
+        <p id="ask-body"></p>
+        <label class="field" id="ask-name-row"><span data-t="profileName"></span><input type="text" id="ask-name" maxlength="12" autocomplete="off" /></label>
+        <div class="row"><button type="submit" class="cap" id="ask-yes"></button><button type="button" class="cap" id="ask-no" data-t="cancel"></button></div>
+      </form>
+    </dialog>
+
+    <section class="toasts" id="toasts" data-t-label="notices"></section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

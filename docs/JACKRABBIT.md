@@ -1,0 +1,85 @@
+# Protokol Jackrabbit yang dipakai web app
+
+Berlaku untuk Jackrabbit **0.7.0**. Sumbernya `hid_protocol.c` dan `menu/profiles.c` di kode firmware, lalu dicocokkan dengan keyboard asli pada 29 Desember 2026. Kodenya di `src/protocol/jackrabbit.ts`.
+
+## Cara mengenali
+
+ID USB sama dengan stock (`0C45:8009`), tapi halaman HID-nya beda:
+
+| Firmware | Halaman HID |
+|---|---|
+| Stock | `0xFF13` (pengaturan) dan `0xFF68` (layar) |
+| Jackrabbit | `0xFF60`, usage `0x61`, laporan 32 byte, report ID 0 |
+
+Halaman `0xFF60` dipakai semua firmware QMK. Karena itu web app bertanya dulu lewat `07 13 10 07`. Firmware dianggap cocok kalau byte 5 = 27, byte 8 = `0xA4`, dan bit `0x38` di byte 10 menyala. Selain itu ditolak sebelum ada yang diubah.
+
+Balasan mengulang byte awal perintah. Byte 0 = `0xFF` berarti perintah tidak dikenal.
+
+## Perintah
+
+| Byte | Fungsi | Balasan |
+|---|---|---|
+| `07 10 03 yy mm dd wd hh mi ss msLo msHi 00 FF 7F` | Atur jam | [3]: 0 atau 1 diterima, `0xFE` ulangi |
+| `07 11 01` | Memori layar | [3] status, [4..6] ID chip |
+| `07 13 01` | Kesehatan | [24..27] jeda terlama (ms), [28..29] kecepatan scan, [30] restart karena macet |
+| `07 13 02` | Daya dan koneksi | [3] koneksi (0 diam, 1 menyambung, 2 pairing, 3 terhubung, 4 ditolak), [6] bit 2 = lewat kabel, [7] penyebab nyala, [12..13] tegangan masuk (mV), [21] pembacaan tegangan 0-100 (`5C`, `0xFF` tidak ada), [26..27] baterai (mV), [30] sumber daya |
+| `07 13 04` | Penghitung lain | [8..11] jeda 25 ms atau lebih, [28..29] jumlah tombol ditekan (kembali ke 0 setelah 65535) |
+| `07 13 05` | Nolkan penghitung | restart karena macet tidak ikut |
+| `12 alamat(2) n` | Fungsi tombol | [4..] kode tombol, 2 byte per tombol, 180 byte per lapisan, maksimal 28 byte sekali baca |
+| `07 13 09` | Umur dan build | [4..7] lama menyala (ms), [8..11] kode build |
+| `07 13 0F` | Baterai | [7..8] isi per mil, [19..20] sisa menit (`0xFFFF` tidak diketahui) |
+| `07 13 10 07` | Bentuk profil | [9] 1 Windows, 2 Mac; [11] orientasi |
+| `07 13 10 04 01` | Pengaturan sekarang | [4..30] satu record |
+| `07 13 10 00 p` | Halaman blok profil (0 sampai 8) | [6..31] |
+| `07 13 10 09 f v` | Ubah satu pengaturan | [6] status |
+| `07 13 10 0A slot sisi` | Pakai profil | [5] status |
+| `07 13 10 0B op slot sisi nama…` | 1 simpan, 2 ganti nama, 3 hapus, 4 pengaturan awal | [30] slot, [31] status |
+| `04 lapisan baris kolom` / `05 …` | Baca / tulis fungsi tombol (VIA) | [4..5] kode tombol |
+| `14 lapisan 0 arah` / `15 …` | Baca / tulis putaran kenop; arah 1 = kanan | [4..5] kode tombol |
+
+Status: 0 berhasil, 1 dan 2 isi sudah berubah, 3 sibuk, 4 tidak valid atau penuh, 8 berhasil tanpa efek lampunya.
+
+Pengaturan (`f`): 1 lampu, 2 efek, 3 rona, 4 kepekatan, 5 kecerahan, 6 kecepatan, 7 layar, 8 penanda Caps Lock, 9 penanda isi daya, 10 jam, 11 musik, 12 info baterai, 13 font, 14 mode daya, 15 orientasi. Nilai yang boleh ada di `MIN` dan `MAX`.
+
+Tidak dipakai dari web app: semua perintah hapus/tulis memori layar dan perintah pemulihan profil (sub 1, 2, 3, 5).
+
+## Caps Lock
+
+Bawaan Jackrabbit memakai Caps Lock (baris 3, kolom 0) sebagai Fn kedua: `0x5221` di lapisan Windows (0) dan `0x5223` di lapisan Mac (2). Caps Lock biasa adalah `0x0039`. Pengaturan ini hilang kalau firmware dipasang ulang.
+
+## Fungsi tombol
+
+Tombol dan kenop tersimpan di EEPROM keyboard, jadi diganti lewat `05` dan `15` tanpa memasang firmware. Lapisan: 0 Windows, 1 Windows+Fn, 2 Mac, 3 Mac+Fn. Setiap tulisan dibaca ulang. Halamannya `src/pages/remap.ts`, daftar fungsinya `src/ui/board-keys.ts`.
+
+- **Dikunci:** tombol Fn, `Fn`+`Esc` (mode instalasi), dan `Fn`+tekan kenop (firmware memakainya untuk membuka menu).
+- **Perbaikan sekali klik** hanya ditawarkan kalau isinya masih persis bawaan firmware: empat tombol kanan (bawaan Play, Home, Delete, End; tulisannya Delete, Home, Page Up, Page Down) dan volume kenop di sisi Mac (bawaan `06AA`/`06A9` = Shift+Option, seperempat langkah; yang normal ada di Fn).
+- **Bawaan firmware sudah dibetulkan** di rakitan `0x696b` (terpasang), jadi tetap benar kalau EEPROM di-reset. Perbaikan sekali klik hanya untuk rakitan lama.
+- **`§` dan `±` di Mac** bukan salah keyboard: tombolnya mengirim `0x35` yang benar, tapi macOS mencatat keyboard ini sebagai ISO (`com.apple.keyboardtype` bernilai 41; ANSI = 40), terpisah untuk kabel dan dongle. Gantinya di System Settings > Keyboard > Change Keyboard Type. Kalau kabel dan dongle sama-sama tercolok, pilihannya bisa tercatat untuk yang salah (kejadian 30 Desember 2026: dongle jadi 40, kabel tetap 41), jadi cabut dongle dulu.
+
+## Baterai saat diisi
+
+Firmware mengosongkan persennya (`0xFFFF`) kalau keyboard menyala sudah dalam keadaan diisi, dan pindah ke posisi kabel selalu menyalakan ulang keyboard. Web app menghitung perkiraan sendiri di `src/ui/charge.ts`:
+
+- Di bawah angka 100, `5C` diubah ke persen memakai dua rekaman pengisian dari kosong di repo jdlien/ak820-pro (`history/battery-2026-09-25`, `history/battery-2026-10-01-charge`). Sisa waktunya cocok dengan rekaman dalam 30 menit.
+- Mulai sekitar 50%, `5C` mentok di 100. Kalau sebelumnya pernah terbaca di bawah itu dan keyboard belum menyala ulang, hitungannya dilanjutkan dengan model waktu firmware (`battery_tail.h`; kosong ke penuh sekitar 9,2 jam). Kalau tidak, web app cuma menyebut batasnya: "di atas 50%" dan "paling lambat jam sekian".
+- Belum dibandingkan dengan pengisian utuh di keyboard pemilik. Kecepatannya tergantung port USB.
+- Rakitan `0x696b` (terpasang 30 Desember 2026) menyimpan isi baterai dan meneruskannya setelah keyboard menyala ulang, jadi persennya juga muncul di layar keyboard. Web app langsung memakai angka itu. Lihat "Ingatan isi baterai" di [firmware/theme/README.md](../firmware/theme/README.md).
+
+## Tes tombol
+
+Firmware tidak mau menyebut tombol mana yang ditekan (`VIA_INSECURE` mati), jadi web app memakai dua sumber:
+
+- **Browser** menyebut tombolnya. Kode dari browser dicocokkan dengan isi keymap sisi yang aktif, karena sisi Mac dan Windows berbeda.
+- **Penghitung keyboard** (`07 13 04`) naik setiap tombol ditekan, termasuk Fn, tombol media, dan kenop yang tidak terlihat browser. Untuk tombol itu, user mengklik gambarnya dulu lalu menekan tombolnya. Penghitung hanya membuktikan ada tombol yang ditekan, bukan tombol yang mana.
+
+Tombol yang mengirim kombinasi (F4 di sisi Mac mengirim Cmd+Spasi) tidak boleh menandai Cmd dan Spasi. Logikanya di `src/ui/key-test.ts`.
+
+## Yang tidak bisa dari web
+
+- **Masuk mode instalasi.** Perintahnya (`07 13 79`) sengaja tidak ada di varian firmware yang terpasang. Caranya `Fn`+`Esc`.
+- **Pindah koneksi.** Web app cuma jalan lewat kabel, dan pemindahan dilakukan dari keyboard.
+
+## Yang belum dites
+
+- Web app lewat Chrome di keyboard asli. Kode protokolnya sudah jalan ke keyboard itu lewat Node.
+- Menyimpan, memakai, dan menghapus profil di keyboard asli. Baru lewat keyboard tiruan (`tests/fake-jackrabbit.ts`).

@@ -1,0 +1,144 @@
+import { crc8, type RawTransport } from '../src/protocol/jackrabbit.ts';
+
+const hex = (text: string) => Uint8Array.from(text.match(/../g)!, (pair) => parseInt(pair, 16));
+/** Read from a real AK820 Pro with Jackrabbit 0.7.0 on 2026-12-29. */
+export const LIVE = hex('01bf01052433ffe63d0505040901' + '00'.repeat(12) + 'd1');
+
+/** Answers like Jackrabbit 0.7.0, with its settings and profiles in memory. */
+export class FakeJackrabbit implements RawTransport {
+  live = LIVE.slice();
+  block = new Uint8Array(218);
+  side = 2;
+  panel = 2;
+  token = 0x45d6b4b7;
+  busy = 0;
+  silent = false;
+  refuse = false;
+  /** State byte and flags of the connection report. */
+  link = [0, 4];
+  presses = 0;
+  /** Four layers of 6 × 15 key codes. */
+  readonly keymap = new Uint8Array(4 * 180);
+  /** The radio chip's battery reading, and the level in tenths of a percent as the firmware knows it. */
+  reading = 100;
+  level = 0xffff;
+  /** Turning the knob left and right, by layer, as the owner's firmware ships it. */
+  readonly knob = [[0xaa, 0xa9], [0xaa, 0xa9], [0x06aa, 0x06a9], [0xaa, 0xa9]];
+  readonly seen: number[][] = [];
+
+  constructor() {
+    this.setKey(0, 3, 0, 0x5221);
+    this.setKey(2, 3, 0, 0x5223);
+  }
+  key(layer: number, row: number, col: number) {
+    const at = layer * 180 + (row * 15 + col) * 2;
+    return (this.keymap[at]! << 8) | this.keymap[at + 1]!;
+  }
+  setKey(layer: number, row: number, col: number, code: number) {
+    this.keymap.set([code >> 8, code & 255], layer * 180 + (row * 15 + col) * 2);
+  }
+
+  async exchange(report: Uint8Array, isReply: (reply: Uint8Array) => boolean): Promise<Uint8Array | null> {
+    if (report.length !== 32) throw new Error('wrong size');
+    this.seen.push([...report]);
+    if (this.silent) return null;
+    const reply = this.answer(report.slice());
+    return isReply(reply) ? reply : null;
+  }
+
+  answer(r: Uint8Array): Uint8Array {
+    const put = (at: number, ...bytes: number[]) => { r.set(bytes, at); return r; };
+    const [layer, row, col] = [r[1]!, r[2]!, r[3]!];
+    if (r[0] === 0x04) return put(4, this.key(layer, row, col) >> 8, this.key(layer, row, col) & 255);
+    if (r[0] === 0x05) { if (!this.refuse) this.setKey(layer, row, col, (r[4]! << 8) | r[5]!); return r; }
+    if (r[0] === 0x14) return put(4, this.knob[layer]![col]! >> 8, this.knob[layer]![col]! & 255);
+    if (r[0] === 0x15) { this.knob[layer]![col] = (r[4]! << 8) | r[5]!; return r; }
+    if (r[0] === 0x12) return put(4, ...this.keymap.subarray((r[1]! << 8) | r[2]!, ((r[1]! << 8) | r[2]!) + r[3]!));
+    if (r[0] !== 0x07) return put(0, 0xff);
+    if (r[1] === 0x10) return put(3, this.isBusy() ? 0xfe : 0);
+    if (r[1] === 0x11) return put(3, 0, 0x85, 0x20, 0x18, 0, 0, 0xce);
+    if (r[1] !== 0x13) return put(0, 0xff);
+    if (r[2] === 0x01) return put(24, 12, 0, 0, 0, 0xae, 0x02, 0);
+    if (r[2] === 0x04) return put(8, 3, 0, 0, 0), put(28, this.presses & 255, this.presses >> 8);
+    if (r[2] === 0x05) { this.presses = 0; return r; }
+    if (r[2] === 0x02) {
+      put(3, this.link[0]!); put(6, this.link[1]!);
+      put(7, 4); put(12, 0x6c, 0x12); put(21, this.reading); put(26, 0xc4, 0x0f);
+      return put(30, 2);
+    }
+    if (r[2] === 0x09) return put(4, 0x80, 0xee, 0x36, 0, ...[0, 8, 16, 24].map((s) => (this.token >>> s) & 255));
+    if (r[2] === 0x0f) return put(7, this.level & 255, this.level >> 8), put(19, 0xff, 0xff);
+    if (r[2] === 0x10) return this.profile(r, put);
+    return put(0, 0xff);
+  }
+
+  private isBusy() { return this.busy > 0 && this.busy-- > 0; }
+  private slot(n: number) { return this.block.subarray(2 + n * 27, 2 + (n + 1) * 27); }
+  private seal(record: Uint8Array) { record[0] = 1; record[26] = crc8(record.subarray(1, 26)); }
+  private activate(n: number) { this.block[1] = this.side === 2 ? (this.block[1]! & 15) | (n << 4) : (this.block[1]! & 0xf0) | n; }
+
+  private profile(r: Uint8Array, put: (at: number, ...bytes: number[]) => Uint8Array): Uint8Array {
+    if (r[3] === 7) return put(4, 8, 27, 9, 26, 0xa4, this.side, 0xbc, this.panel, 0);
+    if (r[3] === 4) return put(31, 0), put(4, ...this.live);
+    if (r[3] === 0) return put(5, 0, ...this.block.subarray(r[4]! * 26, r[4]! * 26 + 26));
+    if (r[3] === 9) {
+      if (this.refuse) return put(6, 1);
+      if (this.isBusy()) return put(6, 3);
+      const [field, value] = [r[4]!, r[5]!];
+      const l = this.live;
+      if (field <= 9) l[field + 1] = value;
+      else if (field === 10) l[11] = (l[11]! & ~7) | value;
+      else if (field === 11) l[11] = (l[11]! & ~0x18) | (value << 3);
+      else if (field === 12) l[12] = (l[12]! & ~0x13) | (value === 4 ? 0x10 : value);
+      else if (field === 13) l[12] = (l[12]! & ~0x0c) | [0, 4, 8][value]!;
+      else if (field === 14) l[13] = value;
+      else if (field === 16) l[11] = (l[11]! & ~0x60) | (value ? 0x20 : 0x40);
+      else { l[12] = (l[12]! & ~0x60) | (value << 5); this.panel = value; }
+      this.seal(l);
+      return put(6, 0);
+    }
+    if (r[3] === 10) {
+      const record = this.slot(r[4]!);
+      if (record[0] !== 1) return put(5, 4);
+      this.live.set(record.subarray(0, 14));
+      this.live[1] = 0xbf;
+      this.seal(this.live);
+      this.activate(r[4]!);
+      return put(5, 0);
+    }
+    if (r[3] !== 11) return put(0, 0xff);
+    if (this.block[0] !== 0xa4) { this.block.fill(0); this.block[0] = 0xa4; this.block[1] = 0xff; }
+    const op = r[4]!;
+    if (op === 4) { this.live = LIVE.slice(); return put(31, 0); }
+    let n = r[5]!;
+    if (n === 0xff) n = [0, 1, 2, 3, 4, 5, 6].findIndex((i) => this.slot(i)[0] !== 1);
+    if (n < 0) return put(31, 4);
+    const record = this.slot(n);
+    if (r[19] && record[26] !== r[20]) return put(31, 1);
+    if (op === 1) {
+      const name = record[0] === 1 ? record.slice(14, 26) : new Uint8Array(12);
+      record.set(this.live);
+      record.set(name, 14);
+      record[1] = 0xff;
+      this.seal(record);
+      this.activate(n);
+    } else if (op === 2) { record.set(r.subarray(7, 19), 14); this.seal(record); }
+    else record.fill(0);
+    return put(30, n, 0);
+  }
+}
+
+/** Codes of the keys the tests press, at the places the owner's firmware has them. Mac side. */
+export function fillKeymap(fake: FakeJackrabbit) {
+  const base = [
+    [0x29, 0xbe, 0xbd, 0xc1, 0x082c, 0x7e1a, 0x7e1b, 0xac, 0xae, 0xab, 0xa8, 0xaa, 0xa9, 0xae, 0xae],
+    [0x35, 0x1e, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2d, 0x2e, 0x2a, 0x4a],
+    [0x2b, 0x14, 0x1a, 0x08, 0x15, 0x17, 0x1c, 0x18, 0x0c, 0x12, 0x13, 0x2f, 0x30, 0x31, 0x4c],
+    [0x39, 0x04, 0x16, 0x07, 0x09, 0x0a, 0x0b, 0x0d, 0x0e, 0x0f, 0x33, 0x34, 0, 0x28, 0x4d],
+    [0xe1, 0, 0x1d, 0x1b, 0x06, 0x19, 0x05, 0x11, 0x10, 0x36, 0x37, 0x38, 0xe5, 0x52, 0],
+    [0xe0, 0xe2, 0xe3, 0, 0, 0, 0x2c, 0, 0, 0xe7, 0x5223, 0xe6, 0x50, 0x51, 0x4f],
+  ];
+  for (const layer of [0, 2]) base.forEach((row, r) => row.forEach((code, c) => fake.setKey(layer, r, c, code)));
+  for (const layer of [1, 3]) for (const row of [0, 1]) for (let c = 1; c <= 12; c++) fake.setKey(layer, row, c, 0x39 + c);
+  for (const layer of [1, 3]) fake.setKey(layer, 0, 0, 0x7c00);
+}

@@ -1,0 +1,39 @@
+# Mengambil potongan asli kb_eeconfig.c dan display.c, lalu mengetesnya di komputer. python3 tes_pengaturan.py <folder keyboard> <folder sementara>
+import pathlib, subprocess, sys
+kb, tmp = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+def cut(name, a, b):
+    s = (kb / name).read_text(encoding="utf-8"); i = s.index(a); return s[i:s.index(b, i)]
+(tmp / "potongan.c").write_text('''#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include "kb_eeconfig.h"
+#include "graphics/playback.h"
+#include "graphics/theme.h"
+#define DISPLAY_CLOCK_MODE_COUNT 6
+#define DISPLAY_CLOCK_DEFAULT 0
+static struct { uint8_t clock_mode_p1; } kb_config; static int writes; static void kb_mark_dirty(void) { writes++; }
+''' + cut("kb_eeconfig.c", "static bool clock_byte_ok", "bool kb_eeconfig_get_batt_level(")
+    + cut("graphics/display.c", "static char song_title", "static void set_playback(") + cut("graphics/display.c", "void display_set_title(", "void display_set_playback(") + '''
+int main(void) {
+    uint8_t m;
+    assert(!kb_eeconfig_get_clock_mode(&m) && kb_eeconfig_get_date() && kb_eeconfig_get_music_mode() == PLAYBACK_MUSIC_REMAINING);
+    static const uint8_t order[6][3] = {{0,1,2},{0,2,1},{1,0,2},{1,2,0},{2,0,1},{2,1,0}};
+    for (int start = 0; start < 256; start++) for (int c = 0; c < 6; c++) for (int k = 0; k < 4; k++) for (int d = 0; d < 2; d++) for (int o = 0; o < 6; o++) {
+        kb_config.clock_mode_p1 = (uint8_t)start;   /* apa pun isi lamanya */
+        for (int s = 0; s < 3; s++) { if (order[o][s] == 0) kb_eeconfig_set_clock_mode(c); else if (order[o][s] == 1) kb_eeconfig_set_music_mode(k); else kb_eeconfig_set_date(d); }
+        assert(kb_eeconfig_get_clock_mode(&m) && m == c && kb_eeconfig_get_music_mode() == k && kb_eeconfig_get_date() == d && kb_clock_byte_ok(kb_config.clock_mode_p1));
+        int w = writes; kb_eeconfig_set_date(d); kb_eeconfig_set_clock_mode(c); assert(w == writes);
+    }
+    const char *t = "Everybody Wants To Rule The World";
+    display_set_title(0, 33, t, 27); assert(!song_title[0]); display_set_title(27, 33, t + 27, 27); assert(!strcmp(song_title, t));
+    display_set_title(27, 40, t, 13); assert(!strcmp(song_title, t));            /* bagian pertama hilang: judul lama tetap */
+    display_set_title(0, 6, "Yellow\\0\\0", 27); assert(!strcmp(song_title, "Yellow"));
+    display_set_title(0, 33, "Everybody Wants To Ru\\0\\0\\0\\0\\0\\0", 27); display_set_title(21, 33, "le The World\\0\\0\\0", 15); assert(!strcmp(song_title, t));   /* potongan dongle */
+    char big[255]; memset(big, 'x', sizeof big);
+    display_set_title(0, 255, big, 27); display_set_title(27, 255, big, 27); assert(strlen(song_title) == THEME_TITLE_MAX);
+    display_set_title(200, 255, big, 27); display_set_title(255, 0, big, 27); display_set_title(0, 2, "\\x01\\xff", 2); assert(!strcmp(song_title, "??"));
+    puts("pengaturan jam dan penerima judul: benar");
+}
+''', encoding="utf-8")
+subprocess.run(["cc", "-std=gnu11", "-g", "-O1", "-Wall", "-fsanitize=address,undefined", f"-I{kb}", str(tmp / "potongan.c"), "-o", str(tmp / "potongan")], check=True)
+subprocess.run([str(tmp / "potongan")], check=True)

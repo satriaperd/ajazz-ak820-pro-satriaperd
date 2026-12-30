@@ -1,0 +1,39 @@
+import type { Jackrabbit } from './protocol/jackrabbit.ts';
+import type { Keyboard } from './protocol/keyboard.ts';
+import type { TextKey, Values } from './ui/i18n.ts';
+import type { Notice } from './ui/toast.ts';
+
+export type Job = 'clock' | 'upload' | 'lighting' | 'keys' | 'board';
+
+/** What a page needs from the rest of the app. */
+export interface App {
+  readonly job: Job | null;
+  /** The job that just succeeded, while its button shows the check mark. */
+  readonly done: Job | null;
+  /** The connected keyboard if it runs Jackrabbit. */
+  readonly board: Jackrabbit | null;
+  /** When the clock was last sent, as a sentence; empty if it wasn't. */
+  readonly lastSync: string;
+  t(key: TextKey, values?: Values): string;
+  /** A time of day in the chosen language, without seconds. */
+  clock(time: Date): string;
+  notify(tone: Notice['tone'], key: TextKey, values?: Values, action?: Notice['action']): void;
+  /** Closes a notice whose problem is solved. */
+  dismiss(key: TextKey): void;
+  render(): void;
+  /** Runs one job on the connected keyboard, with progress, silence warnings and error handling. */
+  run(job: Job, stage: HTMLElement, work: (keyboard: Keyboard) => Promise<void>, onFailure: () => void): Promise<void>;
+  /** The same for a keyboard with Jackrabbit. */
+  runBoard(job: Job, stage: HTMLElement, work: (board: Jackrabbit) => Promise<void>, onFailure: (error: unknown) => void): Promise<void>;
+  syncClock(): Promise<void>;
+  /** Opens the window with everything known about the keyboard. */
+  openSpec(): void;
+  /** Stores a value in the browser and says so if that isn't allowed. */
+  remember(key: string, value: string): void;
+}
+
+export interface PageView {
+  render(): void;
+  /** Called when the page is shown or hidden. */
+  show(visible: boolean): void;
+}

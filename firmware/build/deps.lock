@@ -1,0 +1,45 @@
+# AK820 Pro — pinned build dependencies.
+#
+# setup.sh clones each of these and REFUSES TO CONTINUE if a clone's HEAD does
+# not match the sha here. Pins are commits, never patch files: hand-applied
+# diffs are what phase 0 of the hardening project abolished, because a single
+# `git submodule update` silently destroyed them and the resulting binary
+# looked fine.
+#
+# Format:  name  url  branch  sha
+# Lines starting with # and blank lines are ignored.
+#
+# To move a pin: update the sha here, re-run ./setup.sh, rebuild, re-verify on
+# hardware. Do not edit a clone in place and leave this file behind -- that is
+# the silently-wrong-binary failure mode build.sh exists to catch.
+
+# The firmware. Carries keyboards/a_jazz/ak820pro/ plus eighteen core files
+# (drivers/led/sn32f2xx.c+.h, quantum/wear_leveling/wear_leveling.c+.h,
+# drivers/eeprom/eeprom_wear_leveling.c, quantum/nvm/eeprom/nvm_dynamic_keymap.c,
+# tmk_core/protocol/chibios/usb_main.c,
+# quantum/rgb_matrix/rgb_matrix.c+.h and the two animations that call its speed
+# hooks, animations/typing_heatmap_anim.h, platforms/chibios/.../wear_leveling_efl.c,
+# drivers/encoder/encoder_quadrature.c, quantum/encoder.c+.h,
+# quantum/action_tapping.c+.h) -- all weak-hooked, no-op or additive for other
+# boards.
+# Everything else in the tree is upstream QMK.
+qmk_firmware-ak820pro  https://github.com/jdlien/qmk_firmware.git  ak820pro-jdlien  ebabf5f4cfa9db1b344f0204f985c93a2288df76
+
+# ak820ctl (clock + flash provisioning) and the asset pipeline (mkraw.py,
+# mkanim.py). MUST be this fork's branch, not fpb/main: main has no --bias
+# support, which the timekeeper agent drives, and the failure is silent.
+time-util-ak820pro  https://github.com/jdlien/time-util-ak820pro.git  ak820pro-local  cbff6b7ec4802e1bae2b528f6d79a044df147f2c
+
+# The flasher. Our fork of fpb's fix_for_macos_tahoe (NOT SonixQMK/main: main
+# fails on macOS Tahoe while looking identical), on the branch ak820pro, which
+# adds what AK820 Agent's firmware updates need (--location, the image checked
+# in memory by --sha256 and --length, --reboot-only, --evidence; its README).
+# flash.sh uses none of them. Must be built USE_LIBUSB=1 -- a plain build also
+# looks identical and also fails. See docs/hardware.md.
+SonixFlasherC  https://github.com/jdlien/SonixFlasherC.git  ak820pro  9533cdd326bf2c947d0ea22db4c2c4c75bf3cb97
+
+# NOT CLONED HERE, recorded for reference: lib/chibios-contrib is a submodule of
+# the firmware repo, pinned by its gitlink and carrying the ChibiOS patches as
+# commits (see keyboards/a_jazz/ak820pro/PATCHES.md). setup.sh
+# initializes it via `make git-submodule`; build.sh enforces gitlink == HEAD.
+#   https://github.com/jdlien/ChibiOS-Contrib.git  ak820pro-patches  5a1674e905a8e429746345ce5d971735895d2fe8
