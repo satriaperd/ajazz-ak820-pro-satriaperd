@@ -143,12 +143,15 @@
                 <input type="file" id="file" accept="image/gif,image/png,image/jpeg,image/webp" hidden />
               </div>
               <div id="options" class="stack" hidden>
-                <fieldset class="seg">
+                <fieldset class="seg" id="fit-field">
                   <legend data-t="fit"></legend>
+                  <p class="fit-note" role="status"></p>
                   <div>
-                    <label><input type="radio" name="fit" value="cover" checked /><span data-t="fitCover"></span></label>
                     <label><input type="radio" name="fit" value="contain" /><span data-t="fitContain"></span></label>
+                    <label><input type="radio" name="fit" value="cover" checked /><span data-t="fitCover"></span></label>
+                    <label><input type="radio" name="fit" value="stretch" /><span data-t="fitStretch"></span></label>
                   </div>
+                  <p class="hint"></p>
                 </fieldset>
                 <fieldset class="seg" id="frames-field">
                   <legend data-t="frames"></legend>
@@ -460,10 +463,11 @@
               <div class="bezel gif-screen"><canvas width="128" height="128" role="img"></canvas><p class="empty gif-empty"></p></div>
               <div><b class="gif-name"></b><p class="hint gif-facts"></p></div>
               <div class="stack gif-options" hidden>
-                <fieldset class="seg"><legend data-t="fit"></legend><div>
-                  <label><input type="radio" name="gif-fit" value="cover" checked /><span data-t="fitCover"></span></label>
+                <fieldset class="seg gif-fit"><legend data-t="fit"></legend><p class="fit-note" role="status"></p><div>
                   <label><input type="radio" name="gif-fit" value="contain" /><span data-t="fitContain"></span></label>
-                </div></fieldset>
+                  <label><input type="radio" name="gif-fit" value="cover" checked /><span data-t="fitCover"></span></label>
+                  <label><input type="radio" name="gif-fit" value="stretch" /><span data-t="fitStretch"></span></label>
+                </div><p class="hint"></p></fieldset>
                 <fieldset class="seg gif-length"><legend data-t="gifFrameChoice"></legend><div>
                   <label><input type="radio" name="gif-frames" value="30" checked /><span>30</span></label>
                   <label><input type="radio" name="gif-frames" value="50" /><span>50</span></label>

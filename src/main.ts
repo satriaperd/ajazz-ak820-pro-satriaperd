@@ -1,5 +1,6 @@
 import type { App, Draft, Job, PageView, Progress } from './app.ts';
-import { type DecodedFrame, decodeImage, type Fit, MAX_SOURCE_FRAMES, MediaError } from './media/decode.ts';
+import { type DecodedFrame, decodeImage, MAX_SOURCE_FRAMES, MediaError } from './media/decode.ts';
+import type { Fit } from './media/fit.ts';
 import { planFrames, type PlannedFrame } from './media/timeline.ts';
 import { boardPages } from './pages/board.ts';
 import { Bindings } from './pages/bindings.ts';
@@ -19,6 +20,7 @@ import { setButton } from './ui/button.ts';
 import { $, all, checked } from './ui/dom.ts';
 import { DEFAULT_LANG, isLang, type Lang, languages, type TextKey, translate, type Values } from './ui/i18n.ts';
 import { play, pop, shake } from './ui/motion.ts';
+import { renderFit } from './ui/fit.ts';
 import { spanText } from './ui/span.ts';
 import { SpecSheet } from './ui/spec.ts';
 import { load, save } from './ui/storage.ts';
@@ -101,6 +103,8 @@ const state = {
   reading: false,
   dragging: false,
   frames: [] as DecodedFrame[],
+  /** The file's own size in pixels. */
+  size: { width: 1, height: 1 },
   plan: [] as PlannedFrame[],
 };
 
@@ -190,6 +194,7 @@ function render() {
   $('file-name').textContent = file?.name ?? '';
   $('options').hidden = state.plan.length === 0;
   $('frames-field').hidden = state.frames.length < 2;
+  renderFit($('fit-field'), state.size, t);
   for (const el of all<HTMLInputElement>('#options input')) el.disabled = busy || reading;
   const time = Math.max(1, Math.round(state.plan.length * SECONDS_PER_FRAME));
   $('summary').textContent = state.frames.length < 2
@@ -612,8 +617,9 @@ async function loadFile(file: File, isNew = true) {
   if (isNew) toasts.clear();
   render();
   try {
-    const frames = await decodeImage(file, checked('fit') as Fit);
+    const { frames, width, height } = await decodeImage(file, checked('fit') as Fit);
     state.frames = frames;
+    state.size = { width, height };
     state.file = file;
     state.done = null;
     if (isNew) {

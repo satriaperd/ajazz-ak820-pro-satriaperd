@@ -1,11 +1,13 @@
 import type { App, Draft, PageView, Progress } from '../app.ts';
-import { ACCEPTED_TYPES, type DecodedFrame, decodeImage, type Fit, MAX_SOURCE_FRAMES, MediaError } from '../media/decode.ts';
+import { ACCEPTED_TYPES, type DecodedFrame, decodeImage, MAX_SOURCE_FRAMES, MediaError } from '../media/decode.ts';
+import type { Fit } from '../media/fit.ts';
 import { planFrames, type PlannedFrame } from '../media/timeline.ts';
 import { BoardError, type Jackrabbit } from '../protocol/jackrabbit.ts';
 import { type Bytes, FRAME_BYTES, rgbaToRgb565, SCREEN_SIDE } from '../protocol/packets.ts';
 import { GIF_DELAY, GIF_FRAMES, GIF_SLOTS, type StoredGif } from '../protocol/screen-memory.ts';
 import { setButton } from '../ui/button.ts';
 import { $, checked } from '../ui/dom.ts';
+import { renderFit } from '../ui/fit.ts';
 import { pop, shake } from '../ui/motion.ts';
 import { spanText } from '../ui/span.ts';
 import { forget, load } from '../ui/storage.ts';
@@ -18,7 +20,7 @@ const SPEED_KEY = 'gifSeconds';
 /** The keyboard can't send pictures back, so the browser remembers what each saved GIF looks like. */
 const LOOK_KEY = 'gif-';
 
-interface Chosen { file: File; source: DecodedFrame[]; plan: PlannedFrame[] }
+interface Chosen { file: File; width: number; height: number; source: DecodedFrame[]; plan: PlannedFrame[] }
 interface Slot {
   stored: StoredGif | null;
   /** Not saved yet: something else, or null to empty the slot. */
@@ -140,8 +142,8 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     slot.reading = true;
     app.render();
     try {
-      const source = await decodeImage(file, checked(`gif-fit-${numberOf(slot) - 1}`) as Fit);
-      slot.change = { file, source, plan: [] };
+      const { frames: source, width, height } = await decodeImage(file, checked(`gif-fit-${numberOf(slot) - 1}`) as Fit);
+      slot.change = { file, width, height, source, plan: [] };
       if (isNew && source.length === MAX_SOURCE_FRAMES) app.notify('warn', 'warnLongFile', { count: MAX_SOURCE_FRAMES });
       if (isNew) pop(part(slot, 'screen'));
     } catch (error) {
@@ -236,6 +238,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     remove.hidden = change === undefined && !stored;
     remove.disabled = locked;
     part(slot, 'options').hidden = !change;
+    if (change) renderFit(part(slot, 'fit'), change, app.t);
     part(slot, 'length').hidden = !change || change.source.length < 2;
     for (const radio of slot.el.querySelectorAll<HTMLInputElement>("input[type='radio']")) radio.disabled = locked;
     play(slot);
