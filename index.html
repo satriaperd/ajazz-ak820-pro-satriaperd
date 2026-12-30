@@ -61,6 +61,7 @@
           <ul aria-labelledby="g-screen">
             <li data-for="stock"><a href="#clock"><svg class="icon" aria-hidden="true"><use href="#i-clock" /></svg><span data-t="navClock"></span></a></li>
             <li data-for="jackrabbit"><a href="#home"><svg class="icon" aria-hidden="true"><use href="#i-system" /></svg><span data-t="navHome"></span></a></li>
+            <li data-for="jackrabbit"><a href="#gif"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg><span data-t="navImage"></span></a></li>
             <li data-for="stock"><a href="#image"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg><span data-t="navImage"></span></a></li>
             <li data-for="stock"><a href="#themes"><svg class="icon" aria-hidden="true"><use href="#i-themes" /></svg><span data-t="navThemes"></span><small data-t="notPossible"></small></a></li>
           </ul>
@@ -434,6 +435,47 @@
           </figure>
         </section>
 
+        <section class="wide" id="gif-page" hidden>
+          <section class="panel" id="gif-old" hidden><h2 data-t="gifOldTitle"></h2><p data-t="gifOldBody"></p></section>
+          <div class="stack" id="gif-work">
+            <div class="gif-slots" id="gif-slots"></div>
+            <div class="columns">
+              <section class="panel">
+                <h2 data-t="gifGuide"></h2>
+                <dl class="facts" id="gif-limits">
+                  <dt data-t="gifSize"></dt><dd data-t="gifSizeBody"></dd>
+                  <dt data-t="gifLength"></dt><dd data-t="gifLengthBody"></dd>
+                  <dt data-t="gifFile"></dt><dd data-t="fileTypes"></dd>
+                </dl>
+              </section>
+              <section class="panel">
+                <h2 data-t="gifHow"></h2>
+                <ol><li data-t="gifHow1"></li><li data-t="gifHow2"></li><li data-t="gifHow3"></li></ol>
+              </section>
+            </div>
+          </div>
+          <template id="gif-card">
+            <section class="panel gif-card">
+              <header><h2 class="gif-title"></h2><small class="gif-badge" data-t="unsavedBadge" hidden></small></header>
+              <div class="bezel gif-screen"><canvas width="128" height="128" role="img"></canvas><p class="empty gif-empty"></p></div>
+              <div><b class="gif-name"></b><p class="hint gif-facts"></p></div>
+              <div class="stack gif-options" hidden>
+                <fieldset class="seg"><legend data-t="fit"></legend><div>
+                  <label><input type="radio" name="gif-fit" value="cover" checked /><span data-t="fitCover"></span></label>
+                  <label><input type="radio" name="gif-fit" value="contain" /><span data-t="fitContain"></span></label>
+                </div></fieldset>
+                <fieldset class="seg gif-length"><legend data-t="gifFrameChoice"></legend><div>
+                  <label><input type="radio" name="gif-frames" value="30" checked /><span>30</span></label>
+                  <label><input type="radio" name="gif-frames" value="50" /><span>50</span></label>
+                  <label><input type="radio" name="gif-frames" value="81" /><span>81</span></label>
+                </div><p class="hint" data-t="framesHint"></p></fieldset>
+              </div>
+              <div class="row"><button type="button" class="cap gif-pick"></button><button type="button" class="cap gif-remove"></button></div>
+              <input type="file" hidden />
+            </section>
+          </template>
+        </section>
+
         <section class="wide" id="lights-page" hidden>
           <fieldset class="columns plain" data-board>
             <div class="stack">
@@ -564,6 +606,7 @@
                 <button type="submit" class="cap cap-primary" id="profile-save"></button>
                 <span class="hint" id="profile-room"></span>
               </form>
+              <p class="hint" id="profile-wait" data-t="profileWait" hidden></p>
               <p id="profile-none" data-t="profileNone" hidden></p>
               <ul class="profiles" id="profile-list"></ul>
             </section>
@@ -661,6 +704,12 @@
       </form>
     </dialog>
 
+    <section class="save-card" id="save-card" data-t-label="unsaved" hidden>
+      <div role="status"><b id="save-title"></b><p id="save-list"></p></div>
+      <progress id="save-progress" max="100" value="0" aria-labelledby="save-title" hidden></progress>
+      <button type="button" class="cap" id="save-no"></button>
+      <button type="button" class="cap cap-primary" id="save-yes"></button>
+    </section>
     <section class="toasts" id="toasts" data-t-label="notices"></section>
     <script type="module" src="/src/main.ts"></script>
   </body>

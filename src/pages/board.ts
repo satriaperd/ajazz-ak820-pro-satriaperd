@@ -1,10 +1,11 @@
-import type { App, PageView } from '../app.ts';
+import type { App, Draft, PageView } from '../app.ts';
 import {
   type Battery, BoardError, type Field, type Health, isField, type Jackrabbit, type Link, type Profile, PROFILE_SLOTS, type Settings,
 } from '../protocol/jackrabbit.ts';
 import { setButton } from '../ui/button.ts';
 import { CHOICES, type ClockFormat, clockMode, clockParts, degrees, NO_SPEED, percent, shownAs, TWO_COLORS, USES_HUE } from '../ui/choices.ts';
 import { $, all, check, checked } from '../ui/dom.ts';
+import { editSettings, inOrder, type SettingsDraft } from '../ui/draft.ts';
 import { drawHome } from '../ui/home/draw.ts';
 import type { HomeScreen } from '../ui/home/layout.ts';
 import type { TextKey } from '../ui/i18n.ts';
@@ -41,9 +42,18 @@ function boardClock(mode: number, now: Date): string {
   return `${hours}:${two(now.getMinutes())}${seconds}${twelve ? (now.getHours() < 12 ? ' AM' : ' PM') : ''}`;
 }
 
-export function boardPages(app: App) {
+/** The page a setting is on, for the list of what isn't saved yet. */
+const PAGE_OF = (field: Field): TextKey =>
+  field === 'power' ? 'navPower'
+  : ['lights', 'effect', 'hue', 'saturation', 'brightness', 'speed', 'locks', 'charging'].includes(field) ? 'navLighting'
+  : 'navHome';
+
+export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power' | 'link' | 'profiles' | 'diagnostics', PageView>; draft: Draft } {
   let owner: Jackrabbit | null = null;
-  let settings: Settings | null = null;
+  /** What the keyboard has, and on top of it what the user changed but didn't save. */
+  let stored: Settings | null = null;
+  let draft: SettingsDraft = {};
+  const shown = (): Settings | null => stored && { ...stored, ...draft };
   let profiles: Profile[] | null = null;
   let battery: Battery | null = null;
   let link: Link | null = null;
@@ -58,7 +68,6 @@ export function boardPages(app: App) {
   let looking = false;
   /** Another look was asked for during one, perhaps for another page. */
   let again = false;
-  let held: Field | null = null;
   let asking: { profile: Profile; what: 'rename' | 'delete' | 'overwrite' } | 'reset' | 'health' | null = null;
 
   /* Controls that are built once */
@@ -89,7 +98,7 @@ export function boardPages(app: App) {
     el.className = 'swatch';
     el.style.setProperty('--c', css(hue, saturation));
     el.setAttribute('aria-label', css(hue, saturation));
-    el.addEventListener('click', () => void change({ hue, saturation }));
+    el.addEventListener('click', () => edit({ hue, saturation }));
     $('board-colors').append(el);
     return { el, hue, saturation };
   });
@@ -98,19 +107,7 @@ export function boardPages(app: App) {
     isField(input.dataset.field!) ? [{ input, field: input.dataset.field as Field }] : []);
   const valueOf = (input: HTMLInputElement) => (input.type === 'checkbox' ? Number(input.checked) : Number(input.value));
   for (const { input, field } of inputs) {
-    if (input.type === 'range') {
-      // Follow the hand on screen, but store the value only once it is let go.
-      input.addEventListener('input', () => {
-        held = field;
-        if (settings) settings = { ...settings, [field]: valueOf(input) };
-        app.render();
-      });
-    }
-    input.addEventListener('change', () => {
-      held = null;
-      void change({ [field]: valueOf(input) });
-    });
-    input.addEventListener('blur', () => { if (held === field) held = null; });
+    input.addEventListener(input.type === 'range' ? 'input' : 'change', () => edit({ [field]: valueOf(input) }));
     // Whatever was just changed should be what the preview shows.
     if (field === 'music' || field === 'date') input.addEventListener('change', () => lookAt(field === 'music' ? 'song' : 'clock'));
   }
@@ -121,7 +118,7 @@ export function boardPages(app: App) {
   const pickClock = () => {
     seconds = secondsSwitch.checked;
     lookAt('clock');
-    void change({ clock: clockMode(checked('clock-format') as ClockFormat, seconds) });
+    edit({ clock: clockMode(checked('clock-format') as ClockFormat, seconds) });
   };
   for (const input of all("input[name='clock-format']")) input.addEventListener('change', pickClock);
   secondsSwitch.addEventListener('change', pickClock);
@@ -129,18 +126,10 @@ export function boardPages(app: App) {
   /* The second colour is stored as its distance from the first */
 
   const second = $<HTMLInputElement>('second-hue');
-  const distance = () => (Number(second.value) - settings!.hue) & 255;
   second.addEventListener('input', () => {
-    if (!settings) return;
-    held = 'speed';
-    settings = { ...settings, speed: distance() };
-    app.render();
+    const settings = shown();
+    if (settings) edit({ speed: (Number(second.value) - settings.hue) & 255 });
   });
-  second.addEventListener('change', () => {
-    held = null;
-    if (settings) void change({ speed: distance() });
-  });
-  second.addEventListener('blur', () => { if (held === 'speed') held = null; });
 
   /* The preview of the home screen */
 
@@ -149,6 +138,7 @@ export function boardPages(app: App) {
   for (const input of all("input[name='home-view']")) input.addEventListener('change', () => drawPreview());
 
   function homeScreen(): HomeScreen | null {
+    const settings = shown();
     if (!settings) return null;
     const music = shownAs('music', settings.music, true);
     const playing = checked('home-view') === 'song' && music !== 3;
@@ -167,6 +157,7 @@ export function boardPages(app: App) {
   let drawFailed = false;
   function drawPreview() {
     if (page !== 'home') return;
+    const settings = shown();
     const own = settings !== null && settings.date >= 0;
     // Jackrabbit's own home screen looks different, so only its time is shown.
     $('home-face').hidden = own;
@@ -189,23 +180,25 @@ export function boardPages(app: App) {
     : error.problem === 'busy' ? 'errBoardBusy'
     : 'errBoard';
 
-  async function change(values: Partial<Settings>) {
-    const { board } = app;
-    if (!board || !settings) return;
-    changes++;
-    settings = { ...settings, ...values };
+  function edit(values: SettingsDraft) {
+    draft = editSettings(draft, values, stored);
     app.render();
-    try {
-      for (const [field, value] of Object.entries(values)) await board.set(field as Field, value);
-      if (app.board === board) app.notify('good', 'okSetting');
-    } catch (error) {
-      console.error(error);
-      if (app.board !== board) return;
-      app.notify('bad', reason(error), undefined, { key: 'retry', run: () => void change(values) });
-    }
-    changes++;
-    void look();
   }
+
+  const unsaved: Draft = {
+    waiting: () => [...new Set(inOrder(draft).map(([field]) => PAGE_OF(field)))].map((key) => app.t(key)),
+    async save(board) {
+      changes++;
+      for (const [field, value] of inOrder(draft)) {
+        await board.set(field, value);
+        if (stored) stored = { ...stored, [field]: value };
+        delete draft[field];
+      }
+      changes++;
+    },
+    problem: reason,
+    cancel: () => { draft = {}; },
+  };
 
   /** Reads what the open page shows. Quiet by default: the next look tries again. */
   async function look(loud = false) {
@@ -218,15 +211,16 @@ export function boardPages(app: App) {
     looking = true;
     again = false;
     const before = changes;
-    const shown = page;
+    const open = page;
     try {
       const fresh = await board.settings();
-      const list = shown === 'profiles' ? await board.profiles() : profiles;
-      const cell = shown === 'power' || shown === 'home' ? await board.battery() : battery;
-      const wire = shown === 'link' ? await board.link() : link;
-      const counters = shown === 'diagnostics' ? await board.health() : health;
+      const list = open === 'profiles' ? await board.profiles() : profiles;
+      const cell = open === 'power' || open === 'home' ? await board.battery() : battery;
+      const wire = open === 'link' ? await board.link() : link;
+      const counters = open === 'diagnostics' ? await board.health() : health;
       if (app.board === board && before === changes) {
-        if (!held) settings = fresh;
+        stored = fresh;
+        draft = editSettings(draft, {}, stored);
         [profiles, battery, link, health] = [list, cell, wire, counters];
         app.dismiss('errBoardRead');
         app.render();
@@ -244,7 +238,7 @@ export function boardPages(app: App) {
     clearInterval(ticking);
     if (owner !== app.board) {
       owner = app.board;
-      settings = profiles = battery = link = health = null;
+      stored = profiles = battery = link = health = null;
     }
     page = visible && app.board ? name : null;
     if (!page) return;
@@ -271,7 +265,7 @@ export function boardPages(app: App) {
       changes++;
       await task(board);
       profiles = await board.profiles();
-      settings = await board.settings();
+      stored = await board.settings();
       app.notify('good', done, values);
     }, (error) => app.notify('bad', reason(error)));
 
@@ -343,10 +337,12 @@ export function boardPages(app: App) {
   function renderProfiles() {
     const list = profiles ?? [];
     $('profile-none').hidden = profiles === null || list.length > 0;
-    $<HTMLButtonElement>('profile-save').disabled = app.job !== null || profiles === null || list.length >= PROFILE_SLOTS;
+    $('profile-wait').hidden = !app.waiting;
+    $<HTMLButtonElement>('reset-settings').disabled = app.waiting;
+    $<HTMLButtonElement>('profile-save').disabled = app.job !== null || app.waiting || profiles === null || list.length >= PROFILE_SLOTS;
     $('profile-room').textContent = profiles === null ? '' : app.t('profileRoom', { used: list.length, all: PROFILE_SLOTS });
     // Rebuilding on every look would take the focus away from its buttons.
-    const signature = JSON.stringify([list, app.t('profileUse')]);
+    const signature = JSON.stringify([list, app.t('profileUse'), app.waiting]);
     if (signature === listed) return;
     listed = signature;
     $('profile-list').replaceChildren(...list.map((profile) => {
@@ -365,6 +361,8 @@ export function boardPages(app: App) {
         el.type = 'button';
         el.className = `cap ${look}`;
         el.textContent = app.t(key);
+        // These replace settings, so what isn't saved yet would silently end up on top of them.
+        el.disabled = app.waiting;
         el.addEventListener('click', run);
         row.append(el);
       };
@@ -400,7 +398,7 @@ export function boardPages(app: App) {
     $('board-speed').hidden = two || NO_SPEED.has(effect);
     $('color-hint').textContent = app.t(ownHue ? (two ? 'colorTwo' : 'colorAny') : 'colorOwn');
     const other = (hue + speed) & 255;
-    if (held !== 'speed') second.value = String(other);
+    second.value = String(other);
     $('second-value').textContent = `+${degrees(speed)}°`;
     for (const s of swatches) {
       s.el.setAttribute('aria-pressed', String(s.saturation === saturation && (s.hue === hue || saturation === 0)));
@@ -433,6 +431,7 @@ export function boardPages(app: App) {
   }
 
   function render() {
+    const settings = shown();
     const busy = app.job !== null || settings === null;
     for (const form of all<HTMLFieldSetElement>('fieldset[data-board]')) form.disabled = busy;
     if (settings) {
@@ -487,7 +486,10 @@ export function boardPages(app: App) {
 
   const view = (name: string): PageView => ({ render, show: (visible) => show(name, visible) });
   return {
-    home: view('home'), lights: view('lights'), power: view('power'),
-    link: view('link'), profiles: view('profiles'), diagnostics: view('diagnostics'),
+    views: {
+      home: view('home'), lights: view('lights'), power: view('power'),
+      link: view('link'), profiles: view('profiles'), diagnostics: view('diagnostics'),
+    },
+    draft: unsaved,
   };
 }

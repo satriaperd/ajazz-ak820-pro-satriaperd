@@ -3,7 +3,7 @@ import type { Keyboard } from './protocol/keyboard.ts';
 import type { TextKey, Values } from './ui/i18n.ts';
 import type { Notice } from './ui/toast.ts';
 
-export type Job = 'clock' | 'upload' | 'lighting' | 'keys' | 'board';
+export type Job = 'clock' | 'upload' | 'lighting' | 'keys' | 'board' | 'save';
 
 /** What a page needs from the rest of the app. */
 export interface App {
@@ -12,6 +12,8 @@ export interface App {
   readonly done: Job | null;
   /** The connected keyboard if it runs Jackrabbit. */
   readonly board: Jackrabbit | null;
+  /** Whether something waits for the Save button. */
+  readonly waiting: boolean;
   /** When the clock was last sent, as a sentence; empty if it wasn't. */
   readonly lastSync: string;
   t(key: TextKey, values?: Values): string;
@@ -30,6 +32,24 @@ export interface App {
   openSpec(): void;
   /** Stores a value in the browser and says so if that isn't allowed. */
   remember(key: string, value: string): void;
+}
+
+/** How far a long save is. `label` says what is being sent. */
+export interface Progress {
+  label: string;
+  percent: number;
+  secondsLeft: number | null;
+}
+
+/** Changes a page holds back until the user saves them. */
+export interface Draft {
+  /** What waits, in words for the card; empty when nothing does. */
+  waiting(): string[];
+  /** Sends everything. What arrived leaves the draft, so a second try only sends the rest. */
+  save(board: Jackrabbit, tell: (progress: Progress) => void, stop: AbortSignal): Promise<void>;
+  /** What to tell the user about an error of save(). */
+  problem(error: unknown): TextKey;
+  cancel(): void;
 }
 
 export interface PageView {

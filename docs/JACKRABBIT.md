@@ -37,11 +37,34 @@ Balasan mengulang byte awal perintah. Byte 0 = `0xFF` berarti perintah tidak dik
 | `04 lapisan baris kolom` / `05 …` | Baca / tulis fungsi tombol (VIA) | [4..5] kode tombol |
 | `14 lapisan 0 arah` / `15 …` | Baca / tulis putaran kenop; arah 1 = kanan | [4..5] kode tombol |
 
-Status: 0 berhasil, 1 dan 2 isi sudah berubah, 3 sibuk, 4 tidak valid atau penuh, 8 berhasil tanpa efek lampunya.
+| `07 11 08 1/0` | Buka / tutup kunci memori GIF | [3] status memori |
+| `07 11 02 alamat(3)` | Hapus 4 KB | [3] status memori |
+| `07 11 03 alamat(3)` lalu `04 n data…` dan `05` | Tulis: mulai, isi, selesai | [3] status memori |
+| `07 11 06 alamat(3) panjang(3)`, lalu `09` selama [3] = 4 | CRC32 isi memori | [4..7] |
+| `07 11 0A urutan data(28)` | Tulis cepat, setelah `03`. **Hanya firmware kita** | [3] status memori, [4] urutan yang ditunggu |
+| `07 11 0B alamat(3)` | Hapus 32 KB. **Hanya firmware kita** | [3] status memori |
+| `07 11 0C` | GIF tersimpan. **Hanya firmware kita** | [4] jumlah tempat, [5] frame maksimal, [6] sedang tampil, lalu dari [8] per tempat: jumlah frame dan ID (4) |
+
+Status memori: 0 berhasil, 1 sibuk (ulangi), 2 ditolak, 3 tidak valid, 4 belum selesai.
+
+Status pengaturan: 0 berhasil, 1 dan 2 isi sudah berubah, 3 sibuk, 4 tidak valid atau penuh, 8 berhasil tanpa efek lampunya.
 
 Pengaturan (`f`): 1 lampu, 2 efek, 3 rona, 4 kepekatan, 5 kecerahan, 6 kecepatan, 7 layar, 8 penanda Caps Lock, 9 penanda isi daya, 10 jam, 11 musik, 12 info baterai, 13 font, 14 mode daya, 15 orientasi. Nilai yang boleh ada di `MIN` dan `MAX`.
 
-Tidak dipakai dari web app: semua perintah hapus/tulis memori layar dan perintah pemulihan profil (sub 1, 2, 3, 5).
+Tidak dipakai dari web app: perintah pemulihan profil (sub 1, 2, 3, 5).
+
+## Gambar dan GIF
+
+Web app hanya menulis di `0x540000` sampai `0xCE0000`. Isinya tiga tempat, masing-masing sampai 81 gambar 128×128 RGB565 little-endian (32.768 byte):
+
+- Kepala tempat ke-`n`: `0x540000 + n × 0x1000`, 100 byte. `AKG1`, jumlah gambar, tiga nol, ID (4), lama tiap gambar dalam 10 ms (minimal 4), nol sampai byte 95, lalu CRC32 byte 0 sampai 95.
+- Gambar ke-`f`: `0x540000 + 0x8000 × (1 + n × 81 + f)`.
+
+Urutan menyimpan: buka kunci, hapus kepala, lalu tiap gambar dihapus, ditulis, dan dicocokkan CRC-nya, terakhir kepala ditulis. Kalau terputus di tengah, tempat itu kosong dan dua lainnya tetap utuh. Tulis cepat mengirim sampai 8 paket sekaligus; paket yang bukan gilirannya dijawab sibuk dengan nomor yang ditunggu, lalu dikirim ulang dari situ.
+
+Di keyboard asli: 1,95 detik per frame, CRC cocok (`firmware/tools/send-assets/cek-gif.mjs`); pemilik melaporkan Show GIF normal.
+
+Format dan urutannya ada di `src/protocol/screen-memory.ts`. `firmware/theme/tes_gif.mjs` menguji pengirim ini lawan kode firmware yang asli dengan chip memori tiruan.
 
 ## Caps Lock
 

@@ -1,10 +1,11 @@
-import type { App, PageView } from '../app.ts';
+import type { App, Draft, PageView } from '../app.ts';
 import { BoardError, CAPS_LOCK, capsRoleOf, codeAt, type Jackrabbit, type KeyChange, KNOB, MATRIX, type Wiring } from '../protocol/jackrabbit.ts';
 import type { KeySpec } from '../protocol/layout.ts';
 import {
   BOARD_KEYS, keyCode, type Kind, knobFix, lockedBecause, longName, meaning, MEDIA_KEYS, OFF, rightKeysFix, SAME, shortName, TYPING_KEYS,
 } from '../ui/board-keys.ts';
 import { $, all, check, checked } from '../ui/dom.ts';
+import { capsChanges, keyDifferences, keyPlan, withChanges } from '../ui/draft.ts';
 import type { TextKey } from '../ui/i18n.ts';
 import { KEY_NAMES } from '../ui/key-names.ts';
 import { KeyboardMap, KNOB_KEY } from '../ui/keyboard-map.ts';
@@ -14,17 +15,17 @@ import { play } from '../ui/motion.ts';
 type Part = 'press' | 'left' | 'right';
 const PARTS = { press: 'knobPress', left: 'knobLeft', right: 'knobRight' } as const satisfies Record<Part, TextKey>;
 
-export function remapPage(app: App): PageView {
+export function remapPage(app: App): { view: PageView; draft: Draft } {
   let owner: Jackrabbit | null = null;
+  /** What the keyboard has, and the same with the unsaved steps on top: the page shows that. */
+  let stored: Wiring | null = null;
   let wiring: Wiring | null = null;
+  let steps: KeyChange[][] = [];
   let selected: KeySpec | null = null;
   let visible = false;
   /** Changes with every look, so a late answer is dropped. */
   let round = 0;
-  /** Earlier functions of what was changed since the page was opened, newest last. */
-  let history: KeyChange[][] = [];
 
-  const stage = $('remap-board');
   const keySelect = $<HTMLSelectElement>('remap-key');
   const mediaSelect = $<HTMLSelectElement>('remap-media');
   const boardSelect = $<HTMLSelectElement>('remap-function');
@@ -53,11 +54,11 @@ export function remapPage(app: App): PageView {
       if (owner !== board) {
         // Start on the side the keyboard's own switch is on.
         check('remap-side', board.system === 'windows' ? 'windows' : 'mac');
-        history = [];
         selected = null;
         owner = board;
       }
-      wiring = answer;
+      stored = answer;
+      draw();
     } catch (error) {
       // A keyboard that was unplugged is reported by the app itself.
       if (mine !== round || !visible || app.board !== board) return;
@@ -67,36 +68,27 @@ export function remapPage(app: App): PageView {
     app.render();
   }
 
-  async function store(changes: KeyChange[], undoing: boolean, done: () => void) {
+  function draw() {
+    wiring = stored && withChanges(stored, steps);
+  }
+  function step(changes: KeyChange[]) {
     if (!wiring || changes.length === 0) return;
-    const before = wiring;
-    round++;
-    await app.runBoard('board', stage, async (board) => {
-      await board.changeKeys(changes);
-      wiring = {
-        layers: before.layers.map((codes) => [...codes]),
-        knob: before.knob.map((turn) => ({ ...turn })),
-      };
-      for (const { layer: l, at, code } of changes) {
-        if (typeof at === 'number') wiring.layers[l]![at] = code;
-        else wiring.knob[l]![at] = code;
-      }
-      if (undoing) history.pop();
-      else history.push(changes.map(({ layer: l, at }) => ({ layer: l, at, code: codeAt(before, l, at) })));
-      done();
-    }, (error) => {
-      app.notify('bad', error instanceof BoardError && error.problem === 'refused' ? 'errKeyRefused' : 'errBoard');
-      // Part of it may have arrived, so show what the keyboard has now.
-      void look();
-    });
+    steps.push(changes);
+    draw();
+    app.render();
+  }
+  /** Whether the shown layer has something unsaved on this key; the knob also counts being turned. */
+  function isUnsaved(key: KeySpec) {
+    if (!stored || !wiring) return false;
+    const spots: KeyChange['at'][] = key.index === KNOB ? [MATRIX.get(KNOB)!, 'left', 'right'] : [MATRIX.get(key.index)!];
+    return spots.some((at) => codeAt(stored!, layer(), at) !== codeAt(wiring!, layer(), at));
   }
 
   function assign(code: number) {
     if (!selected || !wiring) return;
     const at = place(selected);
     if (codeAt(wiring, layer(), at) === code) return;
-    const key = nameOf(selected);
-    void store([{ layer: layer(), at, code }], false, () => app.notify('good', 'okKey', { key, action: longName(code, app.t) }));
+    step([{ layer: layer(), at, code }]);
   }
 
   function nameOf(key: KeySpec) {
@@ -106,19 +98,7 @@ export function remapPage(app: App): PageView {
 
   const capsBox = $<HTMLFieldSetElement>('caps-box');
   for (const input of all<HTMLInputElement>("input[name='caps-role']")) {
-    input.addEventListener('change', () => {
-      const role = input.value as 'caps' | 'fn';
-      round++;
-      void app.runBoard('board', capsBox, async (board) => {
-        await board.setCapsRole(role);
-        // Undoing an older change of this key would now meet a locked one.
-        history = history.filter((changes) => changes.every(({ at }) => at !== CAPS_LOCK));
-        app.notify('good', role === 'caps' ? 'okCaps' : 'okCapsFn');
-      }, (error) => {
-        console.error(error);
-        app.notify('bad', 'errBoard');
-      }).then(look);
-    });
+    input.addEventListener('change', () => step(capsChanges(input.value as 'caps' | 'fn')));
   }
 
   const chosenKey = () => keyCode(mods.reduce((sum, el) => sum | (el.checked ? Number(el.value) : 0), 0), Number(keySelect.value));
@@ -143,11 +123,12 @@ export function remapPage(app: App): PageView {
   mediaSelect.addEventListener('change', () => assign(Number(mediaSelect.value)));
   boardSelect.addEventListener('change', () => assign(Number(boardSelect.value)));
 
-  $('fix-right-apply').addEventListener('click', () => void store(rightKeysFix(wiring!), false, () => app.notify('good', 'okFixRight')));
-  $('fix-knob-apply').addEventListener('click', () => void store(knobFix(wiring!), false, () => app.notify('good', 'okFixKnob')));
+  $('fix-right-apply').addEventListener('click', () => step(rightKeysFix(wiring!)));
+  $('fix-knob-apply').addEventListener('click', () => step(knobFix(wiring!)));
   $('remap-undo').addEventListener('click', () => {
-    const last = history.at(-1);
-    if (last) void store(last, true, () => app.notify('good', 'okUndone'));
+    steps.pop();
+    draw();
+    app.render();
   });
 
   let language = '';
@@ -192,7 +173,32 @@ export function remapPage(app: App): PageView {
     $<HTMLFieldSetElement>('remap-change').disabled = busy;
   }
 
-  return {
+  const draft: Draft = {
+    // Without a keyboard the steps wait for it to come back; then the comparison decides what is left of them.
+    waiting: () => (stored && wiring ? keyDifferences(stored, wiring).length : steps.length) > 0 ? [app.t('navKeys')] : [],
+    async save(board) {
+      const from = await board.wiring();
+      const wanted = withChanges(from, steps);
+      const { caps, keys } = keyPlan(from, wanted);
+      round++;
+      if (caps) await board.setCapsRole(caps);
+      if (keys.length) await board.changeKeys(keys);
+      stored = wanted;
+      steps = [];
+      draw();
+    },
+    problem: (error) => {
+      // Part of it may have arrived, so show what the keyboard has now.
+      if (visible) void look();
+      return error instanceof BoardError && error.problem === 'refused' ? 'errKeyRefused' : 'errBoard';
+    },
+    cancel: () => {
+      steps = [];
+      draw();
+    },
+  };
+
+  const view: PageView = {
     render() {
       const busy = app.job !== null || wiring === null || owner !== app.board;
       fillLists();
@@ -200,7 +206,7 @@ export function remapPage(app: App): PageView {
       $('fix-right').hidden = !wiring || rightKeysFix(wiring).length === 0;
       $('fix-knob').hidden = !wiring || knobFix(wiring).length === 0;
       for (const id of ['fix-right-apply', 'fix-knob-apply', 'remap-undo']) $<HTMLButtonElement>(id).disabled = busy;
-      if (history.length === 0) $<HTMLButtonElement>('remap-undo').disabled = true;
+      if (steps.length === 0) $<HTMLButtonElement>('remap-undo').disabled = true;
       $('remap-reading').hidden = wiring !== null && owner === app.board;
       const caps = wiring && capsRoleOf((l) => codeAt(wiring!, l, CAPS_LOCK));
       check('caps-role', caps ?? '');
@@ -221,7 +227,9 @@ export function remapPage(app: App): PageView {
         button.classList.toggle('small', name.length > key.w * 4.5);
         button.classList.toggle('faint', code === SAME);
         button.setAttribute('aria-pressed', String(key === selected));
-        button.setAttribute('aria-label', code === null ? own : `${own}: ${longName(code, app.t)}`);
+        const unsaved = isUnsaved(key);
+        button.classList.toggle('waiting', unsaved);
+        button.setAttribute('aria-label', code === null ? own : `${own}: ${longName(code, app.t)}${unsaved ? `, ${app.t('unsavedKey')}` : ''}`);
       });
       renderEditor(busy);
     },
@@ -231,4 +239,5 @@ export function remapPage(app: App): PageView {
       else round++;
     },
   };
+  return { view, draft };
 }

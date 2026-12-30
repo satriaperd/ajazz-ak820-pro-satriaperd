@@ -1,5 +1,5 @@
 diff --git a/keyboards/a_jazz/ak820pro/ak820pro.c b/keyboards/a_jazz/ak820pro/ak820pro.c
-index 827b9106..3bd585f6 100644
+index 827b9106..0c7b2082 100644
 --- a/keyboards/a_jazz/ak820pro/ak820pro.c
 +++ b/keyboards/a_jazz/ak820pro/ak820pro.c
 @@ -536,6 +536,12 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
@@ -15,6 +15,40 @@ index 827b9106..3bd585f6 100644
          case KC_MEDIA_PLAY_PAUSE:
              /* Guess the new state so the icon flips instantly instead of after
               * the host's next poll. Returns TRUE: the keypress must still reach
+@@ -650,12 +656,18 @@ void housekeeping_task_kb(void) {
+      * which is why display_housekeeping_task() may gate on that flag: keep this
+      * call OUT of that function (see the gate's comment in display.c). */
+     WDT_CALL(WDT_SITE_DISPLAY_PUMP, ACCT(ACCT_PUMP, display_blit_pump()));
++    anim_task();   /* each picture of a GIF has its own time; a compare a pass otherwise */
+ #ifdef CONSOLE_ENABLE
+     blit_stat_task();
+ #endif
+ 
+     // Throttle the housekeeping to 10 Hz
+-    static uint32_t last_t = 0;
++    static uint32_t last_t   = 0;
++    static bool     rtc_owed = false;
++    if (rtc_owed && !lcd_blit_busy()) {
++        rtc_owed = false;
++        rtc_task();
++    }
+     if (timer_elapsed32(last_t) >= 100) {
+         last_t = timer_read32();
+ #ifdef LOOPGAP_INSTRUMENT
+@@ -678,8 +690,11 @@ void housekeeping_task_kb(void) {
+         key_stat_task();       // dropped-keystroke localisation; see key_press_count
+ #endif
+ 
+-        if (!anim_active()) LOOP_SITE(LOOP_SITE_RTCTASK, ACCT(ACCT_RTC, rtc_task()));   // RTC I2C (port A) glitches the flash SPI1 pins (A12/A13) mid-DMA
+-        LOOP_SITE(LOOP_SITE_ANIM, ACCT(ACCT_ANIM, anim_task()));                   // one animation frame per 100 ms
++        /* RTC I2C (port A) glitches the flash SPI1 pins (A12/A13) mid-DMA. A
++         * GIF can play for hours, so the clock's upkeep runs between its
++         * pictures, below, rather than not at all. */
++        if (!anim_active()) LOOP_SITE(LOOP_SITE_RTCTASK, ACCT(ACCT_RTC, rtc_task()));
++        else rtc_owed = true;
+         WDT_CALL(WDT_SITE_DISPLAY_HK, ACCT(ACCT_DISP_HK, display_housekeeping_task()));   // its sub-draws are sited individually
+         LOOP_SITE(LOOP_SITE_EECFG,  ACCT(ACCT_EECFG, kb_eeconfig_task()));          // settled, coalesced kb-config flush
+         prof_tick();                                                                // an HC_PROFILES restore's 5 s timeout
 diff --git a/keyboards/a_jazz/ak820pro/ak820pro.h b/keyboards/a_jazz/ak820pro/ak820pro.h
 index bc33563b..f1915428 100644
 --- a/keyboards/a_jazz/ak820pro/ak820pro.h
@@ -155,7 +189,7 @@ index b014fe32..7d312532 100644
      if (in[1] == 0x13) {                       /* health: the pure reads */
          switch (in[2]) {
 diff --git a/keyboards/a_jazz/ak820pro/graphics/display.c b/keyboards/a_jazz/ak820pro/graphics/display.c
-index 93ff13c1..a9cdfe5d 100644
+index 93ff13c1..c37a2db0 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/display.c
 +++ b/keyboards/a_jazz/ak820pro/graphics/display.c
 @@ -32,6 +32,7 @@
@@ -313,6 +347,15 @@ index 93ff13c1..a9cdfe5d 100644
          .batt      = batt_dirty || batt_bulb_stale(),
          .logo_os   = logo_os_stale,
          .logo_conn = logo_conn_stale,
+@@ -3108,7 +3146,7 @@ static void display_loss(void) {
+     menu_note_loss();
+     if (a & PO_ACT_RESET_BUFFERS) menu_screen_invalidate();
+     if (a & PO_ACT_DEBUG_ENTER) debug_page_invalidate();
+-    if (a & PO_ACT_ANIM_STOP) anim_toggle();   /* its stop hands the panel back (display_anim_end) */
++    if (a & PO_ACT_ANIM_STOP) anim_lost();   /* sent again, or stopped: its stop hands the panel back (display_anim_end) */
+     dprintf("[display] a blit was given up: owner %u repairs\n", (unsigned)po_owner());
+ }
+ 
 @@ -3184,6 +3222,7 @@ void display_blit_pump(void) {
  static void display_queue_discard(void) {
      gq_reset();
@@ -415,8 +458,32 @@ index 93ff13c1..a9cdfe5d 100644
          logo_os_stale || logo_conn_stale || po_damaged())
          po_note_fail(PO_FAIL_EARLY_DONE);
      wake_batt_due = false;
+@@ -3964,10 +4074,15 @@ bool display_anim_begin(void) {
+     return true;
+ }
+ 
++/* The same from the menu, whose session ends with it. */
++bool display_gif_begin(void) { return !(display_po_event(PO_EV_GIF) & PO_ACT_REFUSED); }
++
+ void display_anim_end(void) {
+     (void)display_po_event(PO_EV_ANIM_STOP);
+ }
+ 
++bool display_gif_showing(void) { return OWNER_IS(PANEL_ANIM); }
++
+ bool display_panel_lit_for_owner(void) { return po_panel_lit_for_owner(); }
+ 
+ /* The reserve's (power.c): whatever holds the panel lit let go, as its own
+@@ -3978,6 +4093,7 @@ bool display_owner_close(void) {
+     uint16_t a;
+     if (po_session() != SESSION_NONE)  a = display_po_event(PO_EV_CLOSE);
+     else if (OWNER_IS(PANEL_DEBUG))    a = display_po_event(PO_EV_DBG_PAGE);
++    else if (OWNER_IS(PANEL_ANIM))     { anim_stop(); return true; }
+     else                               return false;
+     return !(a & PO_ACT_REFUSED);
+ }
 diff --git a/keyboards/a_jazz/ak820pro/graphics/display.h b/keyboards/a_jazz/ak820pro/graphics/display.h
-index 1c4b3a8f..fd13d49f 100644
+index 1c4b3a8f..3633176f 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/display.h
 +++ b/keyboards/a_jazz/ak820pro/graphics/display.h
 @@ -105,6 +105,9 @@ uint8_t display_music_mode_next(uint8_t music);   /* Fn+M: Elapsed, Remaining, M
@@ -429,131 +496,472 @@ index 1c4b3a8f..fd13d49f 100644
  #define DISPLAY_TEXT_MAX_L0 19   /* beside the icon gutter */
  #define DISPLAY_TEXT_MAX_L1 21   /* full width */
  #define DISPLAY_TEXT_MAX    DISPLAY_TEXT_MAX_L1   /* buffer size: the wider one */
+@@ -219,6 +222,7 @@ void display_set_pair_hint(int16_t pct);
+ /* Boot alert: shown at near-top band priority for ~60 s (e.g. "WDT reset x1"). */
+ void display_set_alert(const char *msg);
+ void display_clear_alert(const char *msg);   /* only if the alert showing is still `msg` */
++bool display_gif_showing(void);   /* the animation player has the panel */
+ bool display_owner_close(void);   /* the menu's session or the standalone Fn+D page closed: the reserve's */   /* 0-100 = progress, <0 = off */
+ 
+ #ifdef PARAM_OVERLAY
+diff --git a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
+index abf95ab3..6c7056ee 100644
+--- a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
++++ b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
+@@ -25,6 +25,8 @@
+ extern bool display_anim_admissible(void);
+ extern bool display_anim_begin(void);
+ extern void display_anim_end(void);
++extern bool display_gif_begin(void);
++extern uint8_t display_backlight_effective(void);
+ 
+ // --- pins --------------------------------------------------------------------
+ #define PANEL_DC   D14
+@@ -67,22 +69,19 @@ static uint8_t madctl_dash(void) { return lcd_flip ? MADCTL_FLIPPED : MADCTL_STA
+ #define MADCTL_DASH madctl_dash()
+ #define MADCTL_ANIM MADCTL_DASH   /* the animation's frames share it: its start and stop write the effective one */
+ 
+-// Animation slot. The header at ANIM_BASE is the stock format we reverse-engineered:
+-//   byte 0        = frame count
+-//   bytes 1..n    = per-frame duration, one byte each
+-//   ...           = padding to ANIM_HDR (0x00 when stock-written, 0xFF when the
+-//                   AJAZZ uploader wrote it into freshly erased flash)
+-// Frames follow at ANIM_HDR, ANIM_STRIDE each. Nothing validates this -- there is
+-// no magic or checksum -- so a stale slot yields garbage rather than "no animation".
+-#define ANIM_BASE   0x540000u
+-#define ANIM_HDR    0x100u
+-#define ANIM_STRIDE 0x8000u
+-// Frame-count ceiling, derived rather than guessed: the slot grows upward from
+-// ANIM_BASE and must not reach the asset region. hdr[0] is one byte, so 255 is
+-// the format's own ceiling; whichever is smaller wins.
+-//   (0x0CE0000 - 0x540000 - 0x100) / 0x8000 = 243 (243.99, rounded down)
+-#define ANIM_ROOM   ((FLASH_ASSET_BASE - ANIM_BASE - ANIM_HDR) / ANIM_STRIDE)
+-#define ANIM_MAX    (ANIM_ROOM < 255u ? ANIM_ROOM : 255u)
++// The owner's GIFs: three slots between the stock pictures and the asset region
++// (AK820 Setup's src/protocol/screen-memory.ts writes them). GIF_BASE holds a
++// 4K sector per slot, its header:
++//   0-3 "AKG1", 4 the frame count, 5-7 zero, 8-11 the id (LE, the host's),
++//   12-92 each frame's time in 10 ms, 93-95 zero, 96-99 CRC-32 (LE) of 0-95
++// Pictures follow from GIF_BASE + GIF_STRIDE, GIF_FRAMES a slot, 128x128 RGB565.
++// The header is erased first and written last, so a slot half written is empty.
++#define GIF_BASE    0x540000u
++#define GIF_STRIDE  0x8000u
++#define GIF_CRC_AT  96u
++_Static_assert(GIF_BASE + GIF_STRIDE * (1u + (uint32_t)GIF_SLOTS * GIF_FRAMES) == FLASH_ASSET_BASE, "the slots end where the assets start");
++static uint32_t gif_header(uint8_t slot) { return GIF_BASE + slot * 0x1000u; }
++static uint32_t gif_picture(uint8_t slot, uint8_t frame) { return GIF_BASE + GIF_STRIDE * (1u + (uint32_t)slot * GIF_FRAMES + frame); }
+ 
+ // Playback is paced by the 10 Hz housekeeping slot -- one frame per 100 ms --
+ // which matches stock speed by observation. The header's per-frame duration
+@@ -691,9 +690,11 @@ static inline void spi1_raw_byte(uint8_t out) {
+ #define FLASH_CMD_RDSR      0x05
+ #define FLASH_CMD_PAGE_PROG 0x02
+ #define FLASH_CMD_SEC_ERASE 0x20
++#define FLASH_CMD_BLK_ERASE 0x52         // 32K
+ #define FLASH_CMD_JEDEC     0x9F
+ #define FLASH_PAGE          256u
+ #define FLASH_SECTOR        4096u
++#define FLASH_BLOCK         0x8000u
+ #define FLASH_CHIP_SIZE     0x1000000u   // PY25Q128HA, 16MB
+ 
+ // Write policy. The stock LCD assets below 0x1AA000 are effectively
+@@ -711,11 +712,11 @@ static bool in_anim_slot(uint32_t a, uint32_t len) {
+     static const uint32_t slots[] = {0x1AA000u, 0x200000u, 0x38B000u, 0x540000u};
+     for (uint8_t i = 0; i < 4; i++) {
+         // Slots are sized generously: header + up to 132 frames. The one the
+-        // player reads, ANIM_BASE, runs up to the asset region, so the
++        // player reads, GIF_BASE, runs up to the asset region, so the
+         // ANIM_MAX (243) frames the player plays and mkanim.py makes can be
+         // written (the 10-31 audit, F-015: 132-243 frames failed at the last
+         // sector, after the old animation was erased). Sector-aligned.
+-        uint32_t end = slots[i] == ANIM_BASE ? FLASH_ASSET_BASE : slots[i] + 0x100u + 132u * 0x8000u;
++        uint32_t end = slots[i] == GIF_BASE ? FLASH_ASSET_BASE : slots[i] + 0x100u + 132u * 0x8000u;
+         if (a >= slots[i] && a + len <= end) return true;
+     }
+     return false;
+@@ -755,6 +756,7 @@ bool flash_busy(void) {
+  * changes. So erase and program latch flash_wip; a blit while it holds asks
+  * the chip, and one made while busy marks the screen to be repainted
+  * (blit_lost, the existing repair) once the chip reads idle. */
++static uint32_t gif_written_at;   /* the last erase or program */
+ static bool flash_wip    = false;
+ static bool blit_in_wip  = false;
+ /* The chip reads idle: a blit made while it was busy becomes a loss, whichever
+@@ -812,7 +814,24 @@ bool flash_erase_sector(uint32_t addr) {
+     flash_wren();
+     flash_cmd_addr(FLASH_CMD_SEC_ERASE, addr);
+     gpio_write_pin(FLASH_CS, 1);
+-    flash_wip = true;   /* F-014 */
++    flash_wip      = true;   /* F-014 */
++    gif_written_at = timer_read32();
++    return true;
++}
++
++// The same for 32K, a GIF picture's room, in about the time of two sectors.
++bool flash_erase_block(uint32_t addr) {
++    WDT_SCOPE(WDT_SITE_FLASH_ERASE);
++    if (anim_active()) return false;
++    if (addr & (FLASH_BLOCK - 1u)) return false;
++    if (!flash_writable(addr, FLASH_BLOCK)) return false;
++    lcd_flash_init();
++    if (flash_busy()) return false;
++    flash_wren();
++    flash_cmd_addr(FLASH_CMD_BLK_ERASE, addr);
++    gpio_write_pin(FLASH_CS, 1);
++    flash_wip      = true;
++    gif_written_at = timer_read32();
+     return true;
+ }
+ 
+@@ -829,9 +848,10 @@ bool flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len) {
+     if (flash_busy()) return false;
+     flash_wren();
+     flash_cmd_addr(FLASH_CMD_PAGE_PROG, addr);
+-    for (uint32_t i = 0; i < len; i++) spi1_xfer(src[i]);
++    spiSend(&SPID1, len, src);   /* one call: a call a byte was ~16 ms a page of main loop */
+     gpio_write_pin(FLASH_CS, 1);
+-    flash_wip = true;   /* F-014 */
++    flash_wip      = true;   /* F-014 */
++    gif_written_at = timer_read32();
+     return true;
+ }
+ 
+@@ -842,9 +862,15 @@ bool flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len) {
+ uint32_t flash_crc32_acc(uint32_t crc, uint32_t addr, uint32_t len) {
+     lcd_flash_init();
+     flash_cmd_addr(FLASH_CMD_READ, addr);
+-    for (uint32_t i = 0; i < len; i++) {
+-        crc ^= spi1_rw(0xFF);
+-        for (uint8_t b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (-(int32_t)(crc & 1)));
++    uint8_t buf[32];   /* a call for each 32 bytes: one for each byte took ~60 us a byte */
++    while (len) {
++        uint32_t n = len < sizeof buf ? len : sizeof buf;
++        spiReceive(&SPID1, n, buf);
++        for (uint32_t i = 0; i < n; i++) {
++            crc ^= buf[i];
++            for (uint8_t b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (-(int32_t)(crc & 1)));
++        }
++        len -= n;
+     }
+     gpio_write_pin(FLASH_CS, 1);
+     return crc;
+@@ -1558,18 +1584,23 @@ void lcd_blit_stats(lcd_blit_stats_t *out) {
+ // ---------------------------------------------------------------------------
+ // Animation player
+ // ---------------------------------------------------------------------------
+-static bool     anim_on  = false;
+-static uint8_t  anim_idx = 0;
+-static uint8_t  anim_count = 0;              // from the header, 0 = nothing to play
+-
+-// Read the slot header. Returns false if it describes nothing playable, which is
+-// the normal state for an empty or never-provisioned slot.
+-static bool anim_read_header(void) {
+-    uint8_t hdr;
+-    lcd_flash_init();
+-    flash_read_bytes(ANIM_BASE, &hdr, 1);
+-    anim_count = hdr > ANIM_MAX ? 0 : hdr;
+-    return anim_count != 0;
++static bool     anim_on = false;
++static uint8_t  anim_slot, anim_idx, anim_count, anim_filled;   /* filled: a bit per slot, as of the start */
++static uint8_t  anim_losses;                                    /* pictures given up in a row */
++static uint16_t anim_ms;                                        /* the picture's time */
++static uint32_t anim_at;                                        /* when it was sent */
++
++/* A slot's frame count and id; 0 for one empty, half written or damaged. The
++ * caller has seen the chip idle. */
++uint8_t gif_info(uint8_t slot, uint8_t id[4]) {
++    uint8_t h[12], c[4];
++    flash_read_bytes(gif_header(slot), h, sizeof h);
++    if (h[0] != 'A' || h[1] != 'K' || h[2] != 'G' || h[3] != '1' || !h[4] || h[4] > GIF_FRAMES) return 0;
++    flash_read_bytes(gif_header(slot) + GIF_CRC_AT, c, sizeof c);
++    uint32_t want = c[0] | (uint32_t)c[1] << 8 | (uint32_t)c[2] << 16 | (uint32_t)c[3] << 24;
++    if (flash_crc32(gif_header(slot), GIF_CRC_AT) != want) return 0;
++    if (id) memcpy(id, &h[8], 4);
++    return h[4];
+ }
+ 
+ // True while the flash-animation player owns the bus. The bit-banged RTC I2C (SCL=A14,
+@@ -1599,47 +1630,87 @@ void lcd_blit_flash_probe(uint32_t src, uint16_t w, uint16_t h) {
+     gpio_write_pin(FLASH_CS, 1); cs(1);
+ }
+ 
+-void anim_toggle(void) {
++static void anim_frame(void) {
++    uint8_t d = 0;
++    flash_read_bytes(gif_header(anim_slot) + 12u + anim_idx, &d, 1);
++    anim_ms = (uint16_t)(d < 3u ? 30u : d * 10u);   /* a picture's transfer takes ~12 ms */
++    anim_at = timer_read32();
++    blit_arm(gif_picture(anim_slot, anim_idx));
++}
++
++/* The menu's Show GIF, or the ANIM_TOG key over the dashboard. Everything is
++ * looked at before the panel changes hands, so a refusal shows nothing. */
++gif_show_t anim_show(bool from_menu) {
++    if (anim_on) return GIF_SHOWN;
++    if (!from_menu && !display_anim_admissible()) return GIF_BUSY;
+     lcd_flash_init();
+-    if (!anim_on) {
+-        /* Check the slot BEFORE disturbing anything. This used to pause the
+-         * dashboard and flip the panel orientation first, then discover there
+-         * were no frames and undo both -- and display_set_paused(false) forces a
+-         * FULL REPAINT, so an empty slot blinked the whole screen black for
+-         * about a second and did nothing. On this board the stock header reads
+-         * zero frames, so that was the ONLY thing Fn+Delete ever did.
+-         *
+-         * Safe to read here: it is a 1-byte SPI1 flash read, and the dashboard
+-         * reads flash constantly anyway (every glyph comes from there via
+-         * lcd_draw_flash_text). */
+-        /* Refused before any flash access when the panel isn't the
+-         * dashboard's to give: no quiesce, no wait on a transfer in flight. */
+-        if (!display_anim_admissible()) return;
+-        if (!anim_read_header()) return;    // empty slot: true no-op
+-        /* Admitted only from the dashboard with no session and no restore
+-         * running (C1's anim_admissible): refused under the Fn+D page, the
+-         * menu, or a repaint still in progress. */
+-        if (!display_anim_begin()) return;
+-        set_madctl(MADCTL_ANIM);            // frames authored for this orientation
+-        anim_on = true; anim_idx = 0;
+-        blit_arm(ANIM_BASE + ANIM_HDR);
+-    } else {
+-        anim_on = false;
+-        /* Was an UNBOUNDED spin. A missed completion IRQ leaves blit_done
+-         * false forever, so this would wedge the main loop with no way out at
+-         * all -- strictly worse than the bounded waits elsewhere, and in the
+-         * same failure. lcd_blit_wait() gives up and puts the bus back. */
+-        lcd_blit_wait();
+-        gpio_write_pin(FLASH_CS, 1); cs(1);
+-        // The DMA extension restored SPI0 to the driver's 8-bit FIFO mode at the
+-        // last frame's completion, so the dashboard's spiSend path is ready again.
+-        set_madctl(MADCTL_DASH);             // restore dashboard orientation
+-        display_anim_end();                 // the panel back to the dashboard, a restore from band 1
+-    }
++    /* A host is replacing a GIF: it would find its writes refused. */
++    if (flash_busy() || (flash_unlocked && timer_elapsed32(gif_written_at) < 3000u)) return GIF_BUSY;
++    uint8_t counts[GIF_SLOTS];
++    anim_filled = 0;
++    for (uint8_t s = 0; s < GIF_SLOTS; s++)
++        if ((counts[s] = gif_info(s, NULL))) anim_filled |= (uint8_t)(1u << s);
++    if (!anim_filled) return GIF_NONE;
++    while (!(anim_filled & (1u << anim_slot))) anim_slot = (uint8_t)((anim_slot + 1u) % GIF_SLOTS);   /* the last one shown, or the next */
++    if (!(from_menu ? display_gif_begin() : display_anim_begin())) return GIF_BUSY;
++    set_madctl(MADCTL_ANIM);
++    anim_count  = counts[anim_slot];
++    anim_idx    = 0;
++    anim_losses = 0;
++    anim_on     = true;
++    anim_frame();
++    return GIF_SHOWN;
++}
++
++void anim_stop(void) {
++    if (!anim_on) return;
++    anim_on = false;
++    /* Was an UNBOUNDED spin. A missed completion IRQ leaves blit_done
++     * false forever, so this would wedge the main loop with no way out at
++     * all -- strictly worse than the bounded waits elsewhere, and in the
++     * same failure. lcd_blit_wait() gives up and puts the bus back. */
++    lcd_blit_wait();
++    gpio_write_pin(FLASH_CS, 1); cs(1);
++    // The DMA extension restored SPI0 to the driver's 8-bit FIFO mode at the
++    // last frame's completion, so the dashboard's spiSend path is ready again.
++    set_madctl(MADCTL_DASH);             // restore dashboard orientation
++    display_anim_end();                 // the panel back to the dashboard, a restore from band 1
++}
++
++void anim_toggle(void) {
++    if (anim_on) anim_stop();
++    else (void)anim_show(false);
+ }
+-// Called from the 10 Hz housekeeping slot, so one frame per 100 ms.
++
++/* The knob's turn: the next filled slot either way. Nothing is written while
++ * one plays, so the start's look at the slots still holds. */
++bool anim_many(void) { return anim_on && (anim_filled & (anim_filled - 1u)) != 0; }
++void anim_turn(int8_t dir) {
++    if (!anim_many()) return;
++    do anim_slot = (uint8_t)((anim_slot + (dir > 0 ? 1u : GIF_SLOTS - 1u)) % GIF_SLOTS);
++    while (!(anim_filled & (1u << anim_slot)));
++    lcd_blit_wait();
++    anim_count = gif_info(anim_slot, NULL);
++    anim_idx   = 0;
++    if (!anim_count) { anim_stop(); return; }
++    anim_frame();
++}
++
++/* A picture given up (display_loss()): sent again, a few times in a row. */
++void anim_lost(void) {
++    if (++anim_losses > 3u) anim_stop();
++    else anim_frame();
++}
++
++/* Every pass: each picture has its own time, and a still one is sent once. A
++ * dark screen ends it (the idle ladder, or the screen key), so it never holds
++ * up a sleep; what comes back is the dashboard. */
+ void anim_task(void) {
+-    if (!anim_on || !blit_done) return;     // previous frame still in flight
+-    anim_idx = (uint8_t)((anim_idx + 1) % anim_count);
+-    blit_arm(ANIM_BASE + ANIM_HDR + (uint32_t)anim_idx * ANIM_STRIDE);
++    if (!anim_on) return;
++    if (!display_backlight_effective()) { anim_stop(); return; }
++    if (!blit_done || blit_lost) return;     // in flight, or its loss not handled yet
++    if (anim_count < 2u || timer_elapsed32(anim_at) < anim_ms) return;
++    anim_losses = 0;
++    anim_idx    = (uint8_t)((anim_idx + 1u) % anim_count);
++    anim_frame();
+ }
+diff --git a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h
+index 2ebbe583..43b8c854 100644
+--- a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h
++++ b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h
+@@ -23,6 +23,15 @@ bool lcd_flipped(void);
+ void lcd_set_flipped(bool flipped);
+ 
+ // Flash-animation player (interrupt-driven DMA; pauses the dashboard, borrows the bus).
++/* The owner's GIFs, in the screen's flash (lcd_bus.c). */
++enum { GIF_SLOTS = 3, GIF_FRAMES = 81 };
++typedef enum { GIF_SHOWN = 0, GIF_NONE, GIF_BUSY } gif_show_t;
++uint8_t    gif_info(uint8_t slot, uint8_t id[4]);
++gif_show_t anim_show(bool from_menu);
++void       anim_stop(void);
++void       anim_turn(int8_t dir);
++bool       anim_many(void);
++void       anim_lost(void);
+ void anim_toggle(void);
+ void anim_task(void);
+ // True while the animation owns the bus; suspend RTC I2C polling then (shared port A).
+@@ -106,6 +115,7 @@ uint16_t lcd_font_height(uint16_t font_id);
+ 
+ bool     flash_busy(void);
+ bool     flash_erase_sector(uint32_t addr);                              // 4K
++bool     flash_erase_block(uint32_t addr);                               // 32K, aligned
+ bool     flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len);
+ void     flash_read_bytes(uint32_t addr, uint8_t *dst, uint32_t len);
+ uint32_t flash_crc32(uint32_t addr, uint32_t len);
 diff --git a/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h b/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h
 new file mode 100644
-index 00000000..c046cbac
+index 00000000..9288994e
 --- /dev/null
 +++ b/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,149 @@
 +// Dibuat oleh firmware/theme/buat-menu.py. Jangan diedit manual.
 +// Huruf dan ikon menu: 4 bit per piksel, tiap baris mulai di byte baru.
 +#pragma once
 +#include <stdint.h>
 +enum { MF_H = 12, MF_GEIST_W = 6, MF_BIG_W = 15, MF_BIG_H = 19, MI_ICON = 12 };
-+enum { MIC_NONE, MIC_LIGHTING, MIC_SCREEN, MIC_POWER, MIC_INDICATORS, MIC_CLOCK, MIC_BATTERY, MIC_PROFILES, MIC_MUSIC, MIC_RESET, MIC_DIAG, MIC_HELP, MIC_EXIT, MIC_CONNECTION, MIC_BACK, MIC_NEXT, MIC_ALWAYS, MIC_BALANCED, MIC_SAVER, MIC_OUT, MIC_CHECK, MIC_FAILED, MIC_BOX_ON, MIC_BOX_OFF, MIC_N };
++enum { MIC_NONE, MIC_LIGHTING, MIC_SCREEN, MIC_POWER, MIC_INDICATORS, MIC_CLOCK, MIC_BATTERY, MIC_PROFILES, MIC_MUSIC, MIC_RESET, MIC_DIAG, MIC_HELP, MIC_EXIT, MIC_CONNECTION, MIC_BACK, MIC_NEXT, MIC_ALWAYS, MIC_BALANCED, MIC_SAVER, MIC_OUT, MIC_CHECK, MIC_FAILED, MIC_BOX_ON, MIC_GIF, MIC_BOX_OFF, MIC_N };
 +static const char mf_big_chars[] = "0123456789%+";
 +static const uint8_t mf_geist[95][36] = {
 +    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 192, 0, 0, 160, 0, 0, 0, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 208, 208, 0, 208, 208, 0, 192, 192, 0, 160, 160, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 176, 176, 0, 176, 176, 30, 238, 230, 4, 116, 112, 6, 71, 64, 110, 239, 224, 11, 11, 0, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 13, 0, 4, 223, 177, 12, 45, 120, 13, 29, 21, 6, 238, 48, 0, 46, 215, 25, 13, 29, 12, 77, 60, 2, 207, 195, 0, 11, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 126, 112, 131, 209, 209, 160, 209, 217, 48, 109, 137, 0, 0, 151, 181, 3, 157, 29, 10, 29, 29, 56, 7, 231, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 7, 232, 0, 13, 29, 0, 12, 59, 0, 8, 210, 0, 108, 178, 69, 210, 43, 166, 212, 10, 225, 93, 219, 198, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 2, 80, 0, 11, 32, 0, 104, 0, 0, 178, 0, 0, 208, 0, 0, 208, 0, 0, 193, 0, 0, 149, 0, 0, 43, 0, 0, 6, 112, 0, 0, 0, 0, 0, 0},
-+    {5, 32, 0, 2, 176, 0, 0, 134, 0, 0, 59, 0, 0, 13, 0, 0, 13, 0, 0, 28, 0, 0, 89, 0, 0, 178, 0, 7, 96, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 6, 68, 96, 1, 204, 16, 61, 255, 211, 1, 187, 16, 5, 51, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 0, 0, 13, 0, 12, 223, 220, 0, 13, 0, 0, 13, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 0, 112, 0, 0, 112, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 221, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 96, 0, 3, 144, 0, 8, 64, 0, 12, 0, 0, 42, 0, 0, 117, 0, 0, 177, 0, 2, 160, 0, 7, 80, 0, 11, 16, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 26, 235, 16, 120, 11, 112, 194, 43, 192, 208, 146, 208, 210, 144, 208, 203, 34, 192, 140, 8, 128, 27, 235, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 12, 0, 10, 238, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 62, 239, 233, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 27, 237, 48, 150, 3, 192, 112, 0, 208, 0, 9, 144, 3, 218, 16, 61, 80, 0, 165, 0, 0, 222, 221, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 44, 221, 64, 149, 2, 208, 0, 2, 192, 0, 222, 48, 0, 4, 176, 64, 0, 208, 196, 4, 192, 61, 236, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 5, 224, 0, 28, 208, 0, 163, 208, 5, 128, 208, 43, 0, 208, 110, 238, 251, 0, 0, 208, 0, 0, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 94, 221, 112, 103, 0, 0, 134, 0, 0, 155, 220, 32, 118, 5, 176, 16, 0, 208, 165, 4, 176, 44, 236, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 9, 237, 80, 104, 1, 112, 184, 219, 32, 215, 6, 160, 224, 0, 208, 208, 0, 208, 150, 6, 160, 27, 236, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 77, 221, 232, 0, 0, 178, 0, 6, 96, 0, 12, 0, 0, 87, 0, 0, 147, 0, 0, 193, 0, 0, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 60, 220, 48, 210, 2, 208, 195, 3, 192, 63, 239, 48, 181, 5, 176, 208, 0, 208, 196, 4, 192, 60, 236, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 44, 235, 16, 180, 5, 144, 208, 0, 208, 180, 5, 224, 44, 216, 208, 16, 3, 176, 195, 10, 96, 61, 233, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 192, 0, 0, 112, 0, 0, 112, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 135, 1, 141, 96, 14, 112, 0, 10, 197, 0, 0, 42, 195, 0, 0, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 61, 221, 211, 0, 0, 0, 61, 221, 211, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 64, 0, 3, 172, 64, 0, 3, 183, 0, 24, 212, 8, 214, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 9, 237, 48, 90, 3, 192, 83, 0, 208, 0, 6, 144, 0, 105, 0, 0, 144, 0, 0, 32, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 4, 222, 161, 45, 32, 136, 152, 220, 93, 203, 75, 61, 221, 10, 45, 221, 29, 59, 200, 182, 196, 137, 2, 0, 26, 219, 16, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 187, 0, 0, 204, 0, 4, 153, 64, 8, 85, 128, 12, 17, 192, 31, 238, 241, 89, 0, 149, 149, 0, 89, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 14, 221, 64, 13, 2, 192, 13, 0, 208, 13, 3, 176, 14, 222, 129, 13, 0, 60, 13, 0, 45, 14, 221, 196, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 10, 236, 48, 121, 4, 192, 194, 0, 113, 208, 0, 0, 208, 0, 0, 194, 0, 130, 121, 3, 208, 10, 236, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 14, 221, 112, 13, 1, 181, 13, 0, 43, 13, 0, 13, 13, 0, 13, 13, 0, 43, 13, 1, 182, 14, 221, 112, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 14, 221, 213, 13, 0, 0, 13, 0, 0, 13, 0, 0, 14, 221, 212, 13, 0, 0, 13, 0, 0, 14, 221, 214, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 14, 221, 214, 13, 0, 0, 13, 0, 0, 13, 0, 0, 14, 221, 212, 13, 0, 0, 13, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 10, 235, 16, 120, 7, 144, 193, 1, 112, 208, 0, 0, 208, 109, 208, 193, 0, 224, 120, 6, 224, 27, 233, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 13, 0, 13, 13, 0, 13, 13, 0, 13, 13, 0, 13, 14, 238, 238, 13, 0, 13, 13, 0, 13, 13, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 157, 253, 144, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 157, 253, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 160, 0, 208, 181, 5, 176, 44, 220, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 13, 0, 121, 13, 3, 192, 13, 28, 32, 13, 167, 0, 14, 173, 16, 14, 8, 128, 13, 0, 211, 13, 0, 76, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 14, 238, 231, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 231, 7, 224, 218, 10, 224, 218, 10, 208, 216, 41, 208, 213, 134, 208, 210, 227, 208, 208, 224, 208, 208, 16, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 14, 128, 13, 13, 192, 13, 13, 117, 13, 13, 43, 13, 13, 10, 45, 13, 5, 141, 13, 0, 205, 13, 0, 142, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 27, 235, 16, 136, 8, 128, 193, 1, 192, 208, 0, 208, 208, 0, 208, 193, 1, 192, 136, 8, 128, 27, 235, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 14, 221, 194, 13, 0, 75, 13, 0, 13, 13, 0, 91, 14, 221, 178, 13, 0, 0, 13, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 27, 235, 16, 136, 8, 128, 193, 1, 192, 208, 0, 208, 208, 0, 208, 193, 97, 192, 136, 154, 128, 27, 253, 16, 0, 12, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 14, 221, 194, 13, 0, 75, 13, 0, 13, 13, 0, 90, 14, 221, 227, 13, 0, 59, 13, 0, 13, 13, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 3, 222, 177, 12, 48, 120, 13, 16, 21, 6, 216, 32, 0, 39, 214, 24, 0, 29, 12, 64, 60, 2, 206, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 221, 253, 209, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 13, 0, 13, 13, 0, 13, 13, 0, 13, 13, 0, 13, 13, 0, 13, 13, 0, 13, 10, 80, 90, 2, 206, 194, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 149, 0, 89, 89, 0, 149, 29, 0, 209, 12, 34, 192, 8, 102, 112, 3, 170, 48, 0, 221, 0, 0, 170, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 164, 17, 74, 133, 136, 88, 118, 170, 103, 88, 170, 133, 73, 170, 148, 43, 170, 178, 30, 136, 225, 15, 119, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 60, 0, 179, 11, 67, 176, 4, 170, 64, 0, 203, 0, 0, 204, 0, 4, 170, 64, 12, 51, 192, 75, 0, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 13, 32, 45, 6, 128, 134, 1, 209, 209, 0, 140, 128, 0, 30, 16, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 11, 221, 223, 0, 0, 105, 0, 1, 209, 0, 10, 80, 0, 90, 0, 1, 209, 0, 9, 96, 0, 15, 221, 221, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {13, 221, 64, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 221, 64, 0, 0, 0, 0, 0, 0},
-+    {6, 0, 0, 9, 48, 0, 4, 128, 0, 0, 192, 0, 0, 162, 0, 0, 87, 0, 0, 27, 0, 0, 10, 32, 0, 5, 112, 0, 1, 176, 0, 0, 0, 0, 0, 0},
-+    {4, 221, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 4, 221, 208, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 85, 0, 0, 204, 0, 5, 136, 80, 11, 34, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 61, 221, 211, 0, 0, 0, 0, 0, 0},
-+    {0, 181, 0, 0, 137, 0, 0, 61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 61, 213, 0, 163, 44, 0, 4, 142, 0, 168, 77, 0, 209, 62, 0, 142, 187, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 13, 0, 0, 13, 0, 0, 13, 158, 194, 14, 96, 90, 14, 0, 13, 14, 0, 13, 14, 96, 90, 12, 174, 194, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 189, 177, 10, 96, 104, 13, 0, 1, 13, 0, 2, 10, 96, 105, 2, 190, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 208, 0, 0, 208, 44, 233, 208, 165, 6, 224, 208, 0, 224, 208, 0, 224, 165, 6, 224, 44, 234, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 189, 195, 9, 48, 60, 13, 221, 222, 13, 0, 0, 10, 96, 92, 1, 190, 194, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 142, 212, 0, 208, 0, 93, 253, 211, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 190, 157, 10, 80, 110, 13, 0, 14, 13, 0, 14, 9, 96, 126, 1, 173, 141, 7, 48, 60, 2, 205, 195, 0, 0, 0},
-+    {0, 0, 0, 13, 0, 0, 13, 0, 0, 13, 174, 96, 14, 50, 208, 13, 0, 208, 13, 0, 208, 13, 0, 208, 13, 0, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 12, 0, 0, 0, 0, 13, 222, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 29, 223, 218, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 12, 0, 0, 0, 0, 77, 222, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 93, 232, 0, 0, 0, 0},
-+    {0, 0, 0, 13, 0, 0, 13, 0, 0, 13, 1, 196, 13, 10, 96, 13, 123, 0, 14, 188, 48, 14, 19, 192, 13, 0, 150, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 12, 232, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 29, 223, 218, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 204, 141, 144, 225, 241, 208, 208, 208, 208, 208, 208, 208, 208, 208, 208, 208, 208, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 158, 96, 14, 50, 208, 13, 0, 208, 13, 0, 208, 13, 0, 208, 13, 0, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 190, 178, 10, 96, 106, 13, 0, 13, 13, 0, 13, 10, 96, 106, 2, 190, 178, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 158, 194, 14, 96, 106, 14, 0, 13, 14, 0, 13, 14, 96, 106, 13, 174, 194, 13, 0, 0, 13, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 44, 234, 192, 166, 6, 224, 208, 0, 224, 208, 0, 224, 166, 6, 224, 44, 234, 208, 0, 0, 208, 0, 0, 208, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 77, 235, 212, 0, 227, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 77, 253, 160, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 221, 48, 13, 19, 144, 11, 131, 0, 1, 90, 160, 13, 17, 208, 5, 221, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 208, 0, 157, 253, 209, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 208, 0, 0, 142, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 0, 208, 13, 0, 208, 13, 0, 208, 13, 0, 208, 13, 35, 224, 6, 234, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 89, 0, 149, 29, 0, 209, 10, 51, 160, 5, 136, 80, 1, 204, 16, 0, 170, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 179, 17, 59, 133, 136, 88, 87, 170, 118, 57, 170, 147, 12, 153, 193, 13, 102, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 44, 17, 210, 6, 136, 112, 0, 188, 0, 0, 204, 0, 8, 118, 128, 44, 0, 194, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 89, 0, 149, 29, 0, 209, 10, 51, 176, 5, 135, 96, 1, 204, 32, 0, 172, 0, 0, 103, 0, 8, 210, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 221, 232, 0, 2, 194, 0, 28, 64, 0, 181, 0, 9, 112, 0, 15, 221, 216, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 93, 128, 0, 209, 0, 0, 208, 0, 0, 208, 0, 2, 176, 0, 62, 64, 0, 2, 192, 0, 0, 208, 0, 0, 209, 0, 0, 109, 144, 0, 0, 0, 0, 0, 0},
-+    {0, 7, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0},
-+    {8, 213, 0, 0, 29, 0, 0, 13, 0, 0, 13, 0, 0, 11, 32, 0, 4, 227, 0, 12, 32, 0, 13, 0, 0, 29, 0, 9, 215, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 213, 102, 11, 27, 194, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 17, 0, 0, 119, 0, 0, 119, 0, 0, 102, 0, 0, 102, 0, 0, 68, 0, 0, 34, 0, 0, 153, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 17, 0, 5, 153, 80, 4, 153, 64, 3, 136, 48, 1, 68, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 16, 16, 0, 176, 176, 2, 178, 177, 10, 203, 196, 5, 102, 80, 77, 189, 176, 11, 27, 16, 11, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 102, 0, 11, 238, 144, 89, 102, 180, 76, 134, 17, 5, 205, 96, 34, 103, 166, 106, 102, 104, 9, 237, 194, 0, 102, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 2, 0, 1, 152, 160, 147, 176, 179, 128, 165, 187, 16, 21, 119, 97, 1, 171, 75, 9, 59, 11, 56, 9, 152, 0, 0, 16, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 65, 0, 12, 173, 32, 44, 10, 48, 11, 154, 0, 44, 225, 17, 165, 75, 88, 178, 7, 227, 93, 172, 198, 1, 33, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 17, 0, 0, 136, 0, 0, 119, 0, 0, 102, 0, 0, 51, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 5, 16, 0, 88, 0, 0, 193, 0, 4, 144, 0, 6, 112, 0, 5, 128, 0, 2, 176, 0, 0, 179, 0, 0, 43, 16, 0, 1, 16, 0, 0, 0},
++    {0, 0, 0, 1, 80, 0, 0, 133, 0, 0, 28, 0, 0, 9, 64, 0, 7, 96, 0, 8, 80, 0, 11, 32, 0, 59, 0, 1, 178, 0, 1, 16, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 6, 102, 96, 21, 221, 81, 22, 221, 97, 6, 119, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 102, 0, 37, 153, 82, 55, 170, 115, 0, 102, 0, 0, 51, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 153, 0, 0, 54, 0, 0, 81, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 85, 64, 6, 119, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 153, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 96, 0, 3, 144, 0, 9, 48, 0, 12, 0, 0, 72, 0, 0, 162, 0, 1, 176, 0, 5, 112, 0, 11, 16, 0, 1, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 9, 187, 144, 60, 5, 243, 119, 11, 135, 118, 118, 103, 105, 176, 134, 47, 80, 194, 8, 204, 128, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 1, 0, 0, 59, 0, 11, 203, 0, 0, 43, 0, 0, 43, 0, 0, 43, 0, 0, 43, 0, 93, 222, 213, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 52, 16, 11, 186, 210, 90, 0, 119, 0, 0, 165, 0, 60, 144, 6, 196, 0, 61, 16, 0, 126, 221, 214, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 28, 170, 192, 38, 0, 179, 0, 36, 193, 0, 107, 160, 0, 0, 134, 87, 0, 134, 28, 188, 177, 0, 33, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 16, 0, 9, 176, 0, 91, 176, 2, 178, 176, 10, 34, 176, 106, 103, 211, 71, 120, 212, 0, 2, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 17, 16, 13, 187, 176, 13, 0, 0, 45, 154, 64, 60, 51, 210, 0, 0, 134, 73, 0, 164, 10, 204, 144, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 36, 16, 7, 201, 210, 44, 0, 67, 105, 171, 96, 125, 50, 196, 119, 0, 103, 74, 0, 150, 10, 204, 176, 0, 18, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 17, 17, 75, 187, 230, 0, 3, 160, 0, 11, 32, 0, 72, 0, 0, 163, 0, 0, 208, 0, 1, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 10, 170, 160, 44, 0, 194, 28, 68, 192, 10, 187, 160, 104, 0, 134, 120, 0, 135, 28, 187, 193, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 28, 170, 176, 105, 0, 149, 119, 0, 119, 60, 52, 215, 4, 168, 149, 53, 1, 193, 28, 189, 96, 0, 33, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 153, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 153, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 153, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 153, 0, 0, 54, 0, 0, 81, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 58, 178, 43, 163, 0, 61, 113, 0, 1, 124, 129, 0, 0, 83, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 22, 102, 97, 21, 85, 81, 21, 85, 81, 23, 119, 113, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 0, 43, 163, 0, 0, 58, 178, 0, 23, 211, 24, 199, 16, 53, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 10, 186, 193, 59, 0, 148, 0, 1, 195, 0, 28, 80, 0, 103, 0, 0, 34, 0, 0, 169, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 1, 0, 6, 186, 161, 42, 0, 72, 132, 188, 107, 182, 103, 75, 184, 72, 58, 166, 171, 166, 116, 32, 48, 26, 154, 32, 0, 16, 0, 0, 0, 0},
++    {0, 0, 0, 0, 17, 0, 0, 187, 0, 1, 187, 16, 6, 119, 96, 10, 51, 160, 14, 221, 224, 73, 0, 148, 149, 0, 89, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 17, 0, 30, 188, 160, 28, 0, 179, 28, 2, 194, 30, 205, 160, 28, 0, 135, 28, 0, 135, 31, 221, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 10, 187, 176, 90, 0, 165, 133, 0, 17, 148, 0, 0, 134, 0, 35, 75, 0, 165, 9, 204, 144, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 16, 0, 30, 189, 96, 28, 1, 195, 28, 0, 104, 28, 0, 73, 28, 0, 104, 28, 1, 211, 31, 221, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 17, 16, 30, 187, 178, 28, 0, 0, 28, 0, 0, 30, 204, 193, 28, 0, 0, 28, 0, 0, 31, 221, 212, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 17, 17, 15, 187, 180, 13, 0, 0, 13, 0, 0, 15, 204, 195, 13, 0, 0, 13, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 10, 186, 176, 74, 0, 165, 133, 0, 0, 148, 9, 149, 134, 3, 120, 75, 0, 152, 9, 204, 168, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 0, 17, 103, 0, 118, 103, 0, 118, 103, 0, 118, 110, 204, 230, 103, 0, 118, 103, 0, 118, 103, 0, 118, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 17, 16, 43, 221, 178, 0, 119, 0, 0, 119, 0, 0, 119, 0, 0, 119, 0, 0, 119, 0, 61, 238, 211, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 16, 0, 0, 193, 0, 0, 193, 0, 0, 193, 0, 0, 193, 49, 0, 193, 119, 1, 208, 28, 189, 96, 0, 33, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 0, 17, 103, 2, 194, 103, 28, 48, 103, 180, 0, 110, 227, 0, 105, 60, 0, 103, 7, 128, 103, 0, 196, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 13, 0, 0, 15, 221, 213, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 0, 17, 142, 0, 232, 141, 51, 216, 138, 102, 168, 134, 170, 104, 133, 187, 88, 133, 136, 88, 133, 17, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 0, 16, 79, 48, 132, 75, 144, 132, 72, 177, 132, 72, 102, 132, 72, 11, 132, 72, 8, 196, 72, 2, 244, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 11, 187, 176, 90, 0, 165, 133, 0, 88, 148, 0, 73, 134, 0, 104, 75, 0, 180, 9, 204, 144, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 17, 0, 30, 188, 177, 28, 0, 134, 28, 0, 135, 30, 154, 193, 28, 67, 0, 28, 0, 0, 28, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 11, 187, 176, 90, 0, 165, 133, 0, 88, 148, 0, 73, 134, 17, 104, 75, 73, 180, 9, 207, 160, 0, 24, 96, 0, 1, 32, 0, 0, 0},
++    {0, 0, 0, 1, 17, 0, 77, 189, 144, 72, 0, 195, 72, 0, 179, 77, 188, 144, 73, 35, 209, 72, 0, 163, 72, 0, 132, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 28, 170, 176, 89, 0, 165, 60, 48, 0, 4, 173, 112, 34, 1, 166, 106, 0, 104, 9, 203, 194, 0, 18, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 17, 17, 123, 221, 183, 0, 119, 0, 0, 119, 0, 0, 119, 0, 0, 119, 0, 0, 119, 0, 0, 119, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 0, 17, 103, 0, 118, 103, 0, 118, 103, 0, 118, 103, 0, 118, 103, 0, 118, 74, 0, 164, 10, 204, 160, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 16, 0, 1, 134, 0, 104, 58, 0, 163, 13, 0, 208, 9, 68, 144, 5, 136, 80, 1, 204, 16, 0, 187, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 16, 0, 1, 164, 34, 74, 133, 136, 88, 103, 170, 118, 88, 170, 133, 58, 170, 163, 29, 153, 209, 15, 119, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 0, 17, 44, 0, 194, 9, 101, 144, 1, 204, 16, 0, 170, 0, 2, 188, 32, 10, 68, 160, 59, 0, 179, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 17, 0, 17, 74, 0, 164, 11, 34, 192, 4, 170, 64, 0, 187, 0, 0, 103, 0, 0, 103, 0, 0, 103, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 17, 17, 59, 187, 230, 0, 2, 193, 0, 12, 48, 0, 150, 0, 5, 160, 0, 44, 16, 0, 126, 221, 214, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 4, 136, 64, 9, 83, 32, 9, 48, 0, 9, 48, 0, 9, 48, 0, 9, 48, 0, 9, 48, 0, 9, 48, 0, 9, 169, 80, 1, 17, 16, 0, 0, 0},
++    {0, 0, 0, 6, 0, 0, 9, 48, 0, 3, 144, 0, 0, 192, 0, 0, 132, 0, 0, 42, 0, 0, 11, 16, 0, 7, 80, 0, 1, 176, 0, 0, 16, 0, 0, 0},
++    {0, 0, 0, 4, 136, 64, 2, 53, 144, 0, 3, 144, 0, 3, 144, 0, 3, 144, 0, 3, 144, 0, 3, 144, 0, 3, 144, 5, 154, 144, 1, 17, 16, 0, 0, 0},
++    {0, 0, 0, 0, 17, 0, 0, 187, 0, 3, 170, 48, 9, 68, 144, 3, 0, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 44, 204, 194, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 65, 0, 0, 168, 0, 0, 61, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 101, 0, 29, 121, 128, 19, 3, 192, 26, 184, 208, 103, 2, 208, 60, 170, 198, 0, 16, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 0, 0, 27, 0, 0, 27, 54, 32, 30, 166, 210, 29, 0, 103, 27, 0, 89, 30, 16, 134, 28, 203, 177, 0, 2, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 86, 16, 11, 135, 209, 59, 0, 66, 73, 0, 0, 44, 0, 131, 7, 203, 160, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 16, 0, 0, 177, 2, 99, 177, 45, 106, 225, 118, 0, 209, 149, 0, 177, 104, 1, 225, 27, 188, 193, 0, 32, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 85, 16, 12, 119, 192, 74, 34, 164, 92, 153, 147, 59, 0, 97, 8, 204, 144, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 1, 16, 0, 155, 163, 20, 228, 65, 39, 231, 113, 0, 192, 0, 0, 192, 0, 0, 192, 0, 0, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 101, 33, 28, 120, 212, 89, 0, 164, 104, 0, 148, 45, 51, 228, 3, 169, 148, 28, 68, 194, 3, 137, 48, 0, 0, 0},
++    {0, 0, 0, 1, 0, 0, 13, 0, 0, 13, 54, 32, 14, 134, 209, 13, 0, 163, 13, 0, 163, 13, 0, 163, 13, 0, 163, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 1, 0, 0, 42, 0, 4, 67, 0, 23, 124, 0, 0, 28, 0, 0, 28, 0, 0, 28, 0, 43, 190, 183, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 1, 16, 0, 6, 80, 4, 68, 32, 5, 122, 96, 0, 7, 96, 0, 7, 96, 0, 7, 96, 0, 7, 96, 3, 74, 80, 7, 134, 0, 0, 0, 0},
++    {0, 0, 0, 1, 0, 0, 27, 0, 0, 27, 0, 65, 27, 6, 160, 27, 91, 0, 29, 203, 0, 29, 24, 112, 27, 0, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 1, 16, 0, 42, 197, 0, 0, 72, 0, 0, 72, 0, 0, 72, 0, 0, 72, 0, 0, 72, 0, 75, 205, 180, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 51, 81, 97, 153, 186, 151, 148, 103, 73, 148, 102, 73, 148, 102, 73, 148, 102, 73, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 54, 16, 45, 118, 192, 43, 0, 178, 42, 0, 162, 42, 0, 162, 42, 0, 162, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 85, 16, 12, 119, 192, 89, 0, 149, 103, 0, 118, 59, 0, 179, 9, 204, 144, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 70, 16, 61, 151, 209, 60, 0, 134, 58, 0, 103, 61, 0, 165, 61, 204, 176, 58, 1, 0, 37, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 100, 49, 29, 121, 211, 104, 0, 195, 118, 0, 163, 90, 0, 211, 11, 204, 211, 0, 16, 163, 0, 0, 82, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 65, 66, 23, 218, 115, 0, 179, 0, 0, 178, 0, 0, 178, 0, 27, 236, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 85, 16, 12, 120, 176, 13, 32, 64, 4, 172, 128, 25, 0, 179, 9, 203, 176, 0, 17, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 97, 0, 36, 198, 65, 55, 216, 113, 0, 177, 0, 0, 177, 0, 0, 178, 0, 0, 108, 178, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 0, 64, 27, 0, 193, 27, 0, 193, 27, 0, 193, 28, 0, 225, 9, 186, 209, 0, 16, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 34, 59, 0, 179, 12, 17, 192, 7, 102, 112, 2, 187, 32, 0, 187, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 0, 19, 164, 68, 74, 118, 153, 103, 72, 170, 132, 28, 153, 193, 13, 102, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 0, 49, 11, 51, 192, 2, 204, 32, 0, 187, 0, 6, 152, 96, 44, 16, 194, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 34, 59, 0, 179, 12, 33, 192, 6, 118, 112, 1, 203, 32, 0, 171, 0, 2, 150, 0, 5, 96, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 68, 64, 23, 119, 225, 0, 11, 64, 0, 165, 0, 9, 96, 0, 62, 187, 178, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 6, 112, 0, 120, 64, 0, 147, 0, 0, 146, 0, 8, 144, 0, 4, 177, 0, 0, 147, 0, 0, 147, 0, 0, 92, 128, 0, 2, 48, 0, 0, 0},
++    {0, 0, 0, 0, 51, 0, 0, 102, 0, 0, 102, 0, 0, 102, 0, 0, 102, 0, 0, 102, 0, 0, 102, 0, 0, 102, 0, 0, 102, 0, 0, 17, 0, 0, 0, 0},
++    {0, 0, 0, 7, 96, 0, 4, 135, 0, 0, 57, 0, 0, 41, 0, 0, 9, 128, 0, 27, 64, 0, 57, 0, 0, 57, 0, 8, 197, 0, 3, 32, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 48, 33, 28, 166, 178, 21, 8, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 +};
 +static const uint8_t mf_big[12][152] = {
-+    {0, 0, 1, 86, 81, 0, 0, 0, 0, 0, 127, 255, 255, 112, 0, 0, 0, 8, 255, 185, 191, 248, 0, 0, 0, 63, 246, 0, 8, 255, 48, 0, 0, 175, 160, 0, 12, 255, 160, 0, 1, 255, 64, 0, 95, 207, 241, 0, 4, 254, 0, 0, 223, 46, 244, 0, 6, 252, 0, 6, 248, 12, 246, 0, 7, 251, 0, 30, 225, 11, 247, 0, 7, 250, 0, 143, 112, 10, 247, 0, 7, 251, 1, 237, 16, 11, 247, 0, 6, 252, 9, 246, 0, 12, 246, 0, 4, 255, 63, 192, 0, 15, 244, 0, 1, 255, 223, 64, 0, 79, 241, 0, 0, 175, 251, 0, 0, 191, 160, 0, 0, 63, 248, 0, 7, 255, 48, 0, 0, 7, 255, 202, 207, 248, 0, 0, 0, 0, 126, 255, 254, 112, 0, 0, 0, 0, 1, 70, 65, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 243, 0, 0, 0, 0, 0, 0, 11, 243, 0, 0, 0, 0, 38, 102, 175, 243, 0, 0, 0, 0, 95, 255, 255, 243, 0, 0, 0, 0, 38, 102, 110, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 4, 255, 255, 255, 255, 255, 244, 0, 4, 255, 255, 255, 255, 255, 244, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 1, 69, 83, 0, 0, 0, 0, 1, 159, 255, 255, 230, 0, 0, 0, 28, 255, 202, 173, 255, 112, 0, 0, 159, 228, 0, 0, 143, 242, 0, 1, 255, 80, 0, 0, 13, 246, 0, 5, 254, 0, 0, 0, 10, 247, 0, 1, 34, 0, 0, 0, 12, 246, 0, 0, 0, 0, 0, 0, 95, 243, 0, 0, 0, 0, 0, 24, 255, 144, 0, 0, 0, 0, 6, 223, 250, 0, 0, 0, 0, 3, 207, 253, 80, 0, 0, 0, 0, 111, 254, 113, 0, 0, 0, 0, 7, 255, 178, 0, 0, 0, 0, 0, 79, 249, 0, 0, 0, 0, 0, 0, 207, 160, 0, 0, 0, 0, 0, 3, 255, 48, 0, 0, 0, 0, 0, 6, 255, 255, 255, 255, 255, 248, 0, 7, 255, 255, 255, 255, 255, 248, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 3, 102, 99, 0, 0, 0, 0, 3, 207, 255, 255, 195, 0, 0, 0, 62, 254, 169, 174, 254, 32, 0, 0, 191, 177, 0, 1, 207, 160, 0, 0, 222, 48, 0, 0, 95, 208, 0, 0, 0, 0, 0, 0, 79, 224, 0, 0, 0, 0, 0, 0, 143, 176, 0, 0, 0, 0, 17, 56, 254, 48, 0, 0, 0, 0, 223, 255, 162, 0, 0, 0, 0, 0, 206, 255, 232, 0, 0, 0, 0, 0, 0, 21, 223, 144, 0, 0, 0, 0, 0, 0, 47, 243, 0, 0, 0, 0, 0, 0, 11, 247, 0, 3, 117, 0, 0, 0, 11, 247, 0, 5, 253, 0, 0, 0, 14, 245, 0, 1, 239, 144, 0, 1, 175, 225, 0, 0, 111, 254, 169, 190, 255, 80, 0, 0, 5, 223, 255, 255, 196, 0, 0, 0, 0, 3, 86, 82, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 29, 250, 0, 0, 0, 0, 0, 0, 159, 250, 0, 0, 0, 0, 0, 5, 255, 250, 0, 0, 0, 0, 0, 46, 249, 250, 0, 0, 0, 0, 0, 191, 102, 250, 0, 0, 0, 0, 7, 250, 6, 250, 0, 0, 0, 0, 63, 209, 6, 250, 0, 0, 0, 1, 223, 48, 6, 250, 0, 0, 0, 9, 247, 0, 6, 250, 0, 0, 0, 95, 176, 0, 6, 250, 0, 0, 2, 237, 16, 0, 6, 250, 0, 0, 10, 253, 170, 170, 172, 254, 168, 0, 11, 255, 255, 255, 255, 255, 251, 0, 4, 85, 85, 85, 89, 252, 84, 0, 0, 0, 0, 0, 6, 250, 0, 0, 0, 0, 0, 0, 6, 250, 0, 0, 0, 0, 0, 0, 6, 250, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 255, 255, 255, 255, 64, 0, 0, 15, 255, 255, 255, 255, 64, 0, 0, 47, 240, 0, 0, 0, 0, 0, 0, 79, 208, 0, 0, 0, 0, 0, 0, 95, 192, 0, 0, 0, 0, 0, 0, 127, 160, 36, 65, 0, 0, 0, 0, 159, 154, 255, 255, 161, 0, 0, 0, 191, 255, 202, 191, 253, 16, 0, 0, 207, 211, 0, 2, 223, 144, 0, 0, 120, 48, 0, 0, 79, 241, 0, 0, 0, 0, 0, 0, 14, 244, 0, 0, 0, 0, 0, 0, 13, 245, 0, 1, 119, 0, 0, 0, 14, 244, 0, 1, 255, 48, 0, 0, 79, 241, 0, 0, 191, 194, 0, 3, 223, 144, 0, 0, 46, 255, 186, 191, 252, 16, 0, 0, 2, 191, 255, 255, 145, 0, 0, 0, 0, 2, 86, 65, 0, 0, 0},
-+    {0, 0, 0, 70, 101, 16, 0, 0, 0, 0, 77, 255, 255, 247, 0, 0, 0, 4, 255, 217, 155, 255, 112, 0, 0, 30, 249, 0, 0, 111, 242, 0, 0, 127, 192, 0, 0, 10, 180, 0, 0, 207, 80, 0, 0, 0, 0, 0, 1, 254, 0, 70, 100, 0, 0, 0, 4, 252, 77, 255, 255, 212, 0, 0, 6, 253, 239, 168, 157, 255, 64, 0, 7, 255, 210, 0, 0, 175, 208, 0, 7, 255, 48, 0, 0, 30, 244, 0, 7, 253, 0, 0, 0, 11, 247, 0, 6, 251, 0, 0, 0, 10, 247, 0, 3, 253, 0, 0, 0, 12, 246, 0, 0, 239, 64, 0, 0, 63, 243, 0, 0, 143, 211, 0, 2, 207, 192, 0, 0, 28, 255, 186, 191, 254, 32, 0, 0, 1, 159, 255, 255, 178, 0, 0, 0, 0, 1, 70, 82, 0, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 4, 255, 255, 255, 255, 255, 244, 0, 4, 255, 255, 255, 255, 255, 244, 0, 0, 0, 0, 0, 0, 111, 160, 0, 0, 0, 0, 0, 3, 253, 16, 0, 0, 0, 0, 0, 29, 243, 0, 0, 0, 0, 0, 0, 159, 112, 0, 0, 0, 0, 0, 3, 253, 0, 0, 0, 0, 0, 0, 10, 245, 0, 0, 0, 0, 0, 0, 63, 208, 0, 0, 0, 0, 0, 0, 159, 96, 0, 0, 0, 0, 0, 0, 239, 16, 0, 0, 0, 0, 0, 4, 252, 0, 0, 0, 0, 0, 0, 8, 248, 0, 0, 0, 0, 0, 0, 11, 246, 0, 0, 0, 0, 0, 0, 13, 244, 0, 0, 0, 0, 0, 0, 15, 243, 0, 0, 0, 0, 0, 0, 31, 242, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
-+    {0, 0, 2, 86, 82, 0, 0, 0, 0, 1, 159, 255, 255, 161, 0, 0, 0, 11, 255, 169, 175, 251, 0, 0, 0, 95, 227, 0, 3, 239, 80, 0, 0, 159, 144, 0, 0, 159, 144, 0, 0, 175, 128, 0, 0, 143, 160, 0, 0, 143, 176, 0, 0, 191, 128, 0, 0, 29, 249, 32, 41, 254, 16, 0, 0, 2, 191, 255, 255, 178, 0, 0, 0, 7, 239, 254, 255, 232, 0, 0, 0, 159, 212, 0, 4, 223, 144, 0, 2, 255, 32, 0, 0, 47, 242, 0, 6, 251, 0, 0, 0, 11, 246, 0, 7, 251, 0, 0, 0, 11, 247, 0, 6, 254, 0, 0, 0, 14, 246, 0, 1, 239, 161, 0, 1, 175, 225, 0, 0, 111, 254, 185, 190, 255, 96, 0, 0, 4, 207, 255, 255, 196, 0, 0, 0, 0, 2, 86, 82, 0, 0, 0},
-+    {0, 0, 2, 102, 82, 0, 0, 0, 0, 3, 207, 255, 255, 161, 0, 0, 0, 62, 254, 169, 191, 253, 16, 0, 0, 207, 193, 0, 2, 223, 128, 0, 3, 255, 32, 0, 0, 79, 224, 0, 6, 252, 0, 0, 0, 13, 244, 0, 7, 250, 0, 0, 0, 11, 246, 0, 7, 251, 0, 0, 0, 13, 247, 0, 4, 255, 16, 0, 0, 63, 247, 0, 0, 223, 177, 0, 2, 223, 247, 0, 0, 79, 253, 152, 175, 237, 246, 0, 0, 4, 223, 255, 253, 76, 244, 0, 0, 0, 4, 102, 64, 14, 241, 0, 0, 0, 0, 0, 0, 95, 192, 0, 4, 186, 0, 0, 0, 207, 112, 0, 1, 255, 112, 0, 26, 253, 16, 0, 0, 127, 252, 170, 239, 228, 0, 0, 0, 7, 239, 255, 252, 48, 0, 0, 0, 0, 20, 85, 48, 0, 0, 0},
-+    {0, 2, 32, 0, 0, 0, 0, 0, 2, 207, 252, 48, 0, 9, 244, 0, 13, 247, 110, 209, 0, 63, 160, 0, 79, 128, 8, 245, 0, 206, 32, 0, 111, 80, 4, 247, 6, 247, 0, 0, 111, 80, 4, 247, 30, 208, 0, 0, 79, 128, 7, 245, 159, 64, 0, 0, 13, 230, 94, 227, 250, 0, 0, 0, 3, 223, 253, 59, 226, 0, 0, 0, 0, 3, 48, 95, 112, 51, 0, 0, 0, 0, 1, 237, 61, 255, 211, 0, 0, 0, 8, 244, 222, 101, 238, 16, 0, 0, 63, 164, 248, 0, 127, 80, 0, 0, 190, 38, 245, 0, 79, 112, 0, 5, 247, 6, 245, 0, 79, 112, 0, 30, 208, 4, 248, 0, 127, 80, 0, 143, 64, 0, 222, 101, 237, 16, 3, 250, 0, 0, 45, 255, 211, 0, 0, 16, 0, 0, 0, 51, 0, 0},
-+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 92, 80, 0, 0, 0, 0, 0, 0, 127, 112, 0, 0, 0, 0, 0, 0, 127, 112, 0, 0, 0, 0, 0, 0, 127, 112, 0, 0, 0, 0, 0, 0, 127, 112, 0, 0, 0, 4, 255, 255, 255, 255, 255, 244, 0, 3, 221, 221, 239, 237, 221, 211, 0, 0, 0, 0, 127, 112, 0, 0, 0, 0, 0, 0, 127, 112, 0, 0, 0, 0, 0, 0, 127, 112, 0, 0, 0, 0, 0, 0, 127, 112, 0, 0, 0, 0, 0, 0, 90, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 1, 86, 81, 0, 0, 0, 0, 0, 126, 255, 255, 112, 0, 0, 0, 8, 255, 201, 207, 248, 0, 0, 0, 63, 247, 0, 8, 255, 48, 0, 0, 175, 160, 0, 11, 255, 160, 0, 1, 239, 64, 0, 79, 223, 241, 0, 3, 254, 0, 0, 207, 46, 244, 0, 6, 252, 0, 6, 249, 12, 246, 0, 7, 251, 0, 29, 225, 10, 247, 0, 7, 250, 0, 127, 112, 10, 248, 0, 7, 251, 1, 237, 16, 10, 247, 0, 6, 252, 9, 246, 0, 12, 246, 0, 3, 254, 63, 192, 0, 14, 244, 0, 0, 239, 223, 64, 0, 79, 241, 0, 0, 175, 251, 0, 0, 175, 160, 0, 0, 63, 248, 0, 7, 255, 48, 0, 0, 7, 255, 202, 207, 248, 0, 0, 0, 0, 126, 255, 254, 112, 0, 0, 0, 0, 1, 70, 65, 0, 0, 0},
++    {0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 8, 243, 0, 0, 0, 0, 0, 0, 12, 243, 0, 0, 0, 0, 38, 103, 191, 243, 0, 0, 0, 0, 95, 255, 255, 243, 0, 0, 0, 0, 38, 102, 110, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 0, 0, 0, 13, 243, 0, 0, 0, 4, 255, 255, 255, 255, 255, 244, 0, 4, 255, 255, 255, 255, 255, 244, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 1, 86, 100, 16, 0, 0, 0, 1, 159, 255, 255, 231, 0, 0, 0, 28, 255, 201, 157, 255, 128, 0, 0, 159, 227, 0, 0, 143, 242, 0, 1, 255, 80, 0, 0, 13, 246, 0, 5, 254, 0, 0, 0, 10, 247, 0, 0, 34, 0, 0, 0, 12, 246, 0, 0, 0, 0, 0, 0, 111, 242, 0, 0, 0, 0, 0, 24, 255, 144, 0, 0, 0, 0, 6, 223, 249, 0, 0, 0, 0, 3, 207, 253, 80, 0, 0, 0, 0, 111, 254, 112, 0, 0, 0, 0, 7, 255, 177, 0, 0, 0, 0, 0, 79, 249, 0, 0, 0, 0, 0, 0, 207, 160, 0, 0, 0, 0, 0, 2, 255, 48, 0, 0, 0, 0, 0, 6, 255, 255, 255, 255, 255, 248, 0, 7, 255, 255, 255, 255, 255, 248, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 3, 86, 82, 0, 0, 0, 0, 3, 207, 255, 255, 195, 0, 0, 0, 62, 254, 169, 174, 254, 32, 0, 0, 191, 177, 0, 1, 207, 144, 0, 1, 239, 48, 0, 0, 95, 208, 0, 0, 0, 0, 0, 0, 79, 208, 0, 0, 0, 0, 0, 0, 143, 160, 0, 0, 0, 0, 17, 40, 254, 48, 0, 0, 0, 0, 223, 255, 162, 0, 0, 0, 0, 0, 206, 255, 231, 0, 0, 0, 0, 0, 0, 21, 223, 144, 0, 0, 0, 0, 0, 0, 47, 243, 0, 0, 0, 0, 0, 0, 11, 247, 0, 3, 117, 0, 0, 0, 10, 248, 0, 5, 253, 0, 0, 0, 13, 246, 0, 1, 239, 145, 0, 1, 175, 225, 0, 0, 111, 254, 186, 190, 255, 80, 0, 0, 5, 223, 255, 255, 196, 0, 0, 0, 0, 3, 86, 82, 0, 0, 0},
++    {0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 29, 250, 0, 0, 0, 0, 0, 0, 159, 250, 0, 0, 0, 0, 0, 5, 255, 250, 0, 0, 0, 0, 0, 46, 232, 250, 0, 0, 0, 0, 0, 191, 102, 250, 0, 0, 0, 0, 7, 250, 6, 250, 0, 0, 0, 0, 63, 209, 6, 250, 0, 0, 0, 1, 223, 48, 6, 250, 0, 0, 0, 9, 247, 0, 6, 250, 0, 0, 0, 95, 176, 0, 6, 250, 0, 0, 2, 237, 16, 0, 6, 250, 0, 0, 10, 253, 187, 187, 188, 254, 184, 0, 11, 255, 255, 255, 255, 255, 251, 0, 3, 85, 85, 85, 88, 252, 83, 0, 0, 0, 0, 0, 6, 250, 0, 0, 0, 0, 0, 0, 6, 250, 0, 0, 0, 0, 0, 0, 6, 250, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 1, 17, 17, 17, 17, 0, 0, 0, 13, 255, 255, 255, 255, 64, 0, 0, 15, 255, 255, 255, 255, 64, 0, 0, 47, 240, 0, 0, 0, 0, 0, 0, 79, 208, 0, 0, 0, 0, 0, 0, 111, 176, 0, 0, 0, 0, 0, 0, 127, 160, 37, 65, 0, 0, 0, 0, 159, 155, 255, 255, 161, 0, 0, 0, 191, 255, 202, 191, 253, 16, 0, 0, 223, 211, 0, 3, 223, 144, 0, 0, 120, 48, 0, 0, 95, 224, 0, 0, 0, 0, 0, 0, 15, 243, 0, 0, 0, 0, 0, 0, 13, 244, 0, 1, 119, 0, 0, 0, 14, 243, 0, 1, 255, 48, 0, 0, 95, 224, 0, 0, 191, 194, 0, 3, 239, 128, 0, 0, 46, 255, 186, 191, 252, 16, 0, 0, 2, 191, 255, 255, 145, 0, 0, 0, 0, 2, 86, 81, 0, 0, 0},
++    {0, 0, 0, 54, 101, 16, 0, 0, 0, 0, 77, 255, 255, 247, 0, 0, 0, 4, 255, 234, 155, 255, 128, 0, 0, 30, 250, 16, 0, 111, 242, 0, 0, 127, 208, 0, 0, 9, 164, 0, 0, 207, 80, 0, 0, 0, 0, 0, 1, 255, 16, 71, 116, 0, 0, 0, 4, 252, 77, 255, 255, 229, 0, 0, 6, 253, 239, 168, 141, 255, 80, 0, 7, 255, 210, 0, 0, 175, 208, 0, 7, 255, 48, 0, 0, 30, 244, 0, 7, 253, 0, 0, 0, 11, 247, 0, 6, 252, 0, 0, 0, 10, 248, 0, 3, 254, 0, 0, 0, 12, 246, 0, 0, 239, 64, 0, 0, 47, 243, 0, 0, 143, 227, 0, 2, 207, 192, 0, 0, 28, 255, 202, 191, 254, 32, 0, 0, 1, 159, 255, 255, 178, 0, 0, 0, 0, 1, 86, 82, 0, 0, 0},
++    {0, 17, 17, 17, 17, 17, 16, 0, 4, 255, 255, 255, 255, 255, 244, 0, 4, 255, 255, 255, 255, 255, 244, 0, 0, 0, 0, 0, 0, 111, 160, 0, 0, 0, 0, 0, 3, 253, 16, 0, 0, 0, 0, 0, 29, 243, 0, 0, 0, 0, 0, 0, 159, 112, 0, 0, 0, 0, 0, 3, 253, 0, 0, 0, 0, 0, 0, 11, 245, 0, 0, 0, 0, 0, 0, 63, 208, 0, 0, 0, 0, 0, 0, 159, 112, 0, 0, 0, 0, 0, 0, 239, 16, 0, 0, 0, 0, 0, 4, 252, 0, 0, 0, 0, 0, 0, 8, 248, 0, 0, 0, 0, 0, 0, 11, 246, 0, 0, 0, 0, 0, 0, 14, 244, 0, 0, 0, 0, 0, 0, 15, 243, 0, 0, 0, 0, 0, 0, 31, 242, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
++    {0, 0, 2, 86, 82, 0, 0, 0, 0, 1, 159, 255, 255, 145, 0, 0, 0, 11, 255, 185, 191, 251, 0, 0, 0, 95, 227, 0, 3, 239, 80, 0, 0, 159, 144, 0, 0, 159, 144, 0, 0, 175, 128, 0, 0, 127, 160, 0, 0, 127, 176, 0, 0, 191, 128, 0, 0, 29, 249, 32, 40, 254, 16, 0, 0, 2, 191, 255, 255, 178, 0, 0, 0, 7, 239, 254, 255, 248, 0, 0, 0, 143, 212, 0, 4, 223, 144, 0, 2, 255, 32, 0, 0, 46, 243, 0, 6, 251, 0, 0, 0, 11, 247, 0, 7, 250, 0, 0, 0, 10, 248, 0, 5, 253, 0, 0, 0, 13, 246, 0, 1, 239, 161, 0, 1, 159, 225, 0, 0, 111, 254, 186, 190, 255, 96, 0, 0, 4, 207, 255, 255, 196, 0, 0, 0, 0, 2, 86, 82, 0, 0, 0},
++    {0, 0, 2, 86, 82, 0, 0, 0, 0, 2, 191, 255, 255, 161, 0, 0, 0, 46, 254, 169, 191, 253, 16, 0, 0, 207, 194, 0, 3, 223, 128, 0, 3, 255, 32, 0, 0, 79, 224, 0, 6, 252, 0, 0, 0, 13, 244, 0, 7, 250, 0, 0, 0, 11, 246, 0, 7, 251, 0, 0, 0, 13, 247, 0, 4, 255, 16, 0, 0, 63, 248, 0, 0, 223, 177, 0, 2, 223, 247, 0, 0, 79, 254, 152, 191, 237, 246, 0, 0, 4, 223, 255, 253, 60, 244, 0, 0, 0, 4, 102, 64, 31, 241, 0, 0, 0, 0, 0, 0, 95, 192, 0, 4, 186, 0, 0, 0, 207, 112, 0, 1, 239, 112, 0, 26, 254, 16, 0, 0, 127, 252, 170, 239, 244, 0, 0, 0, 7, 239, 255, 252, 48, 0, 0, 0, 0, 20, 101, 48, 0, 0, 0},
++    {0, 3, 48, 0, 0, 0, 16, 0, 3, 223, 253, 48, 0, 9, 243, 0, 13, 230, 110, 208, 0, 63, 144, 0, 79, 128, 7, 244, 0, 206, 16, 0, 111, 80, 4, 247, 6, 246, 0, 0, 111, 80, 4, 247, 30, 192, 0, 0, 79, 128, 8, 244, 159, 48, 0, 0, 13, 230, 110, 212, 249, 0, 0, 0, 2, 207, 253, 60, 225, 0, 0, 0, 0, 3, 48, 111, 96, 51, 0, 0, 0, 0, 1, 236, 61, 255, 211, 0, 0, 0, 9, 244, 222, 85, 237, 16, 0, 0, 63, 148, 248, 0, 127, 80, 0, 0, 206, 22, 245, 0, 79, 112, 0, 6, 246, 6, 245, 0, 79, 112, 0, 30, 192, 4, 248, 0, 143, 64, 0, 159, 48, 0, 222, 102, 237, 0, 3, 249, 0, 0, 44, 255, 194, 0, 0, 0, 0, 0, 0, 34, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 92, 80, 0, 0, 0, 0, 0, 0, 111, 112, 0, 0, 0, 0, 0, 0, 111, 112, 0, 0, 0, 0, 0, 0, 111, 112, 0, 0, 0, 0, 0, 0, 111, 112, 0, 0, 0, 3, 255, 255, 255, 255, 255, 244, 0, 3, 221, 221, 239, 237, 221, 211, 0, 0, 0, 0, 111, 112, 0, 0, 0, 0, 0, 0, 111, 112, 0, 0, 0, 0, 0, 0, 111, 112, 0, 0, 0, 0, 0, 0, 111, 112, 0, 0, 0, 0, 0, 0, 74, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 +};
-+static const uint8_t mf_icon[23][72] = {
++static const uint8_t mf_icon[24][72] = {
 +    {0, 0, 0, 0, 0, 0, 0, 2, 190, 249, 32, 0, 0, 45, 255, 255, 209, 0, 0, 143, 255, 255, 248, 0, 0, 191, 255, 255, 251, 0, 0, 175, 255, 255, 250, 0, 0, 79, 255, 255, 246, 0, 0, 8, 221, 221, 128, 0, 0, 0, 104, 134, 0, 0, 0, 0, 86, 101, 0, 0, 0, 0, 11, 192, 0, 0, 0, 0, 0, 0, 0, 0},
 +    {0, 0, 0, 0, 0, 0, 4, 102, 102, 102, 102, 48, 14, 136, 136, 136, 136, 224, 13, 0, 0, 0, 0, 240, 13, 0, 0, 0, 0, 240, 13, 0, 0, 0, 0, 240, 13, 0, 0, 0, 0, 240, 13, 0, 0, 0, 0, 240, 13, 221, 221, 221, 221, 208, 1, 39, 255, 254, 82, 16, 0, 2, 102, 102, 32, 0, 0, 0, 0, 0, 0, 0},
 +    {0, 0, 0, 0, 0, 0, 0, 0, 0, 213, 0, 0, 0, 0, 7, 244, 0, 0, 0, 0, 47, 243, 0, 0, 0, 0, 207, 241, 0, 0, 0, 7, 255, 255, 244, 0, 0, 45, 255, 255, 160, 0, 0, 57, 191, 253, 32, 0, 0, 0, 111, 226, 0, 0, 0, 0, 143, 96, 0, 0, 0, 0, 168, 0, 0, 0, 0, 0, 0, 0, 0, 0},
@@ -576,11 +984,12 @@ index 00000000..c046cbac
 +    {0, 0, 0, 0, 0, 0, 0, 4, 190, 251, 96, 0, 0, 127, 255, 255, 247, 0, 6, 255, 255, 255, 255, 64, 11, 255, 255, 248, 239, 176, 15, 254, 207, 134, 255, 224, 14, 254, 37, 111, 255, 240, 11, 255, 215, 255, 255, 176, 4, 255, 255, 255, 255, 96, 0, 143, 255, 255, 248, 0, 0, 6, 191, 235, 64, 0, 0, 0, 0, 0, 0, 0},
 +    {0, 0, 0, 0, 0, 0, 0, 4, 190, 251, 96, 0, 0, 143, 255, 255, 247, 0, 6, 254, 223, 253, 239, 64, 11, 253, 44, 194, 223, 176, 15, 255, 194, 44, 255, 224, 14, 255, 194, 44, 255, 240, 11, 253, 44, 194, 223, 176, 4, 254, 223, 253, 239, 96, 0, 143, 255, 255, 247, 0, 0, 6, 191, 235, 64, 0, 0, 0, 0, 0, 0, 0},
 +    {0, 0, 0, 0, 0, 0, 11, 255, 255, 255, 255, 176, 15, 255, 255, 255, 255, 240, 15, 255, 255, 255, 255, 240, 15, 255, 255, 248, 159, 240, 15, 252, 223, 98, 223, 240, 15, 249, 38, 45, 255, 240, 15, 255, 115, 223, 255, 240, 15, 255, 255, 255, 255, 240, 15, 255, 255, 255, 255, 240, 11, 255, 255, 255, 255, 176, 0, 0, 0, 0, 0, 0},
++    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 237, 16, 121, 64, 0, 8, 154, 82, 214, 224, 0, 2, 203, 22, 144, 180, 0, 0, 0, 11, 64, 121, 0, 0, 121, 29, 0, 29, 16, 2, 220, 153, 0, 11, 64, 9, 132, 195, 0, 6, 176, 13, 32, 0, 0, 1, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 +    {5, 255, 255, 255, 255, 80, 15, 0, 0, 0, 0, 240, 15, 0, 0, 0, 0, 240, 15, 0, 0, 0, 0, 240, 15, 0, 0, 0, 0, 240, 15, 0, 0, 0, 0, 240, 15, 0, 0, 0, 0, 240, 15, 0, 0, 0, 0, 240, 15, 0, 0, 0, 0, 240, 5, 255, 255, 255, 255, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
 +};
 +static const uint8_t mf_roboto_w[95] = {2, 2, 3, 6, 5, 6, 5, 2, 3, 3, 4, 5, 2, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 2, 2, 4, 5, 5, 4, 8, 6, 5, 6, 6, 5, 5, 6, 6, 2, 5, 5, 5, 8, 6, 6, 6, 6, 5, 5, 5, 6, 6, 8, 6, 5, 5, 2, 4, 2, 4, 4, 3, 5, 5, 5, 5, 5, 3, 5, 5, 2, 2, 4, 2, 8, 5, 5, 5, 5, 3, 5, 3, 5, 4, 6, 4, 4, 4, 3, 2, 3, 6};
 +static const uint16_t mf_roboto_off[95] = {0, 12, 24, 48, 84, 120, 156, 192, 204, 228, 252, 276, 312, 324, 336, 360, 384, 420, 456, 492, 528, 564, 600, 636, 672, 708, 744, 756, 768, 792, 828, 864, 888, 936, 972, 1008, 1044, 1080, 1116, 1152, 1188, 1224, 1236, 1272, 1308, 1344, 1392, 1428, 1464, 1500, 1536, 1572, 1608, 1644, 1680, 1716, 1764, 1800, 1836, 1872, 1884, 1908, 1920, 1944, 1968, 1992, 2028, 2064, 2100, 2136, 2172, 2196, 2232, 2268, 2280, 2292, 2316, 2328, 2376, 2412, 2448, 2484, 2520, 2544, 2580, 2604, 2640, 2664, 2700, 2724, 2748, 2772, 2796, 2808, 2832};
-+static const uint8_t mf_roboto[2868] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 58, 58, 58, 58, 41, 0, 42, 1, 0, 0, 0, 0, 35, 80, 85, 160, 84, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 16, 0, 161, 160, 2, 164, 128, 9, 203, 162, 2, 119, 32, 75, 205, 144, 7, 58, 0, 10, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 177, 0, 12, 156, 16, 58, 9, 64, 29, 32, 0, 5, 216, 0, 17, 10, 64, 104, 8, 80, 28, 188, 16, 0, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 16, 0, 73, 160, 48, 114, 146, 128, 58, 168, 16, 1, 55, 48, 0, 151, 137, 3, 121, 26, 2, 21, 152, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 11, 155, 0, 13, 12, 0, 11, 167, 0, 10, 209, 48, 104, 105, 192, 119, 11, 160, 28, 171, 208, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 66, 115, 98, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 8, 64, 12, 0, 57, 0, 88, 0, 88, 0, 73, 0, 27, 0, 10, 32, 2, 144, 0, 16, 0, 0, 113, 0, 41, 0, 11, 16, 7, 80, 6, 112, 5, 112, 7, 96, 9, 48, 11, 0, 115, 0, 16, 0, 0, 0, 0, 16, 3, 128, 154, 187, 10, 193, 40, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 176, 0, 0, 208, 0, 124, 252, 96, 17, 209, 0, 0, 208, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 104, 133, 48, 0, 0, 0, 0, 0, 0, 70, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 59, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 131, 0, 176, 3, 128, 8, 48, 11, 0, 40, 0, 116, 0, 112, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 156, 0, 88, 9, 64, 102, 7, 80, 118, 7, 96, 103, 8, 80, 73, 10, 48, 11, 187, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 23, 210, 0, 37, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 49, 0, 44, 156, 16, 118, 9, 64, 0, 11, 32, 0, 74, 0, 2, 193, 0, 11, 48, 0, 110, 187, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 44, 155, 0, 85, 11, 48, 0, 28, 16, 4, 202, 0, 0, 10, 48, 102, 10, 48, 44, 170, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 109, 0, 1, 189, 0, 7, 93, 0, 27, 13, 0, 137, 110, 64, 70, 110, 64, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 34, 16, 12, 187, 48, 12, 0, 0, 13, 167, 0, 7, 43, 80, 0, 6, 128, 56, 7, 96, 10, 172, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 5, 198, 0, 28, 16, 0, 75, 167, 0, 92, 43, 64, 88, 6, 96, 59, 8, 80, 10, 187, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 16, 89, 156, 96, 0, 11, 16, 0, 43, 0, 0, 133, 0, 0, 193, 0, 4, 144, 0, 10, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 156, 0, 73, 10, 48, 43, 44, 16, 11, 187, 0, 88, 9, 64, 104, 9, 80, 28, 171, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 154, 0, 103, 11, 32, 118, 9, 64, 75, 61, 64, 6, 139, 48, 0, 28, 0, 7, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 56, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 18, 71, 0, 0, 1, 89, 118, 48, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 168, 107, 48, 59, 129, 0, 105, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 204, 32, 0, 0, 0, 59, 187, 32, 1, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 60, 96, 0, 1, 124, 32, 4, 184, 16, 89, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 76, 183, 82, 28, 0, 89, 1, 193, 6, 112, 0, 0, 6, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 138, 169, 16, 8, 64, 2, 128, 25, 9, 162, 144, 85, 86, 100, 98, 100, 146, 131, 99, 100, 161, 146, 129, 70, 107, 169, 128, 11, 1, 1, 0, 3, 167, 130, 0, 0, 2, 16, 0, 0, 0, 0, 0, 17, 0, 0, 183, 0, 1, 203, 0, 5, 122, 32, 10, 54, 112, 30, 171, 176, 89, 34, 193, 148, 0, 134, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 33, 0, 77, 172, 80, 74, 3, 176, 74, 23, 128, 77, 173, 64, 74, 1, 192, 74, 2, 192, 78, 204, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 9, 170, 160, 59, 0, 194, 104, 0, 33, 104, 0, 0, 88, 0, 49, 43, 0, 193, 8, 204, 128, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 77, 172, 64, 74, 1, 208, 74, 0, 193, 74, 0, 193, 74, 0, 209, 74, 3, 192, 78, 203, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 34, 16, 77, 170, 80, 74, 0, 0, 74, 17, 0, 77, 170, 32, 74, 0, 0, 74, 0, 0, 78, 204, 112, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 34, 16, 77, 170, 80, 74, 0, 0, 74, 0, 0, 78, 204, 16, 74, 0, 0, 74, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 11, 170, 160, 74, 0, 178, 104, 0, 0, 104, 8, 146, 104, 3, 179, 60, 0, 163, 8, 203, 177, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 17, 74, 0, 118, 74, 0, 118, 74, 17, 134, 77, 170, 214, 74, 0, 118, 74, 0, 118, 74, 0, 118, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 59, 59, 59, 59, 59, 59, 59, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 12, 32, 0, 12, 32, 0, 12, 32, 0, 12, 32, 0, 12, 32, 164, 13, 16, 76, 200, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 32, 74, 4, 176, 74, 29, 32, 74, 181, 0, 78, 228, 0, 76, 60, 0, 74, 8, 112, 74, 1, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 78, 204, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 16, 79, 32, 8, 192, 78, 112, 13, 192, 74, 176, 58, 192, 74, 177, 134, 192, 74, 102, 194, 192, 74, 29, 146, 192, 74, 11, 66, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 17, 78, 16, 118, 78, 128, 118, 74, 177, 118, 74, 88, 118, 74, 11, 150, 74, 4, 230, 74, 0, 182, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 9, 186, 160, 59, 0, 179, 104, 0, 134, 104, 0, 118, 88, 0, 133, 44, 0, 179, 8, 204, 128, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 33, 0, 77, 171, 128, 74, 0, 209, 74, 0, 194, 77, 154, 160, 75, 50, 0, 74, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 10, 171, 144, 74, 0, 179, 103, 0, 133, 103, 0, 133, 103, 0, 133, 59, 0, 194, 8, 204, 160, 0, 18, 195, 0, 0, 16, 0, 0, 0, 0, 0, 0, 2, 33, 0, 61, 172, 80, 58, 2, 192, 58, 2, 192, 61, 172, 80, 59, 45, 16, 58, 7, 112, 58, 1, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 0, 28, 156, 64, 88, 3, 160, 60, 32, 0, 5, 203, 32, 16, 6, 160, 119, 3, 176, 27, 188, 64, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 32, 122, 234, 144, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 32, 88, 0, 208, 88, 0, 208, 88, 0, 208, 88, 0, 208, 88, 0, 208, 73, 0, 208, 11, 188, 96, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 17, 149, 0, 179, 74, 1, 208, 13, 5, 144, 10, 57, 64, 5, 124, 0, 1, 218, 0, 0, 181, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 1, 0, 17, 133, 10, 96, 163, 88, 12, 144, 193, 43, 42, 176, 192, 12, 86, 164, 160, 11, 162, 122, 112, 8, 208, 62, 64, 5, 160, 14, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 32, 75, 3, 192, 12, 58, 64, 4, 204, 0, 0, 215, 0, 5, 189, 0, 13, 41, 96, 106, 2, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 32, 150, 3, 192, 44, 9, 80, 10, 76, 0, 3, 231, 0, 0, 209, 0, 0, 193, 0, 0, 193, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 16, 90, 172, 144, 0, 12, 32, 0, 105, 0, 1, 193, 0, 8, 96, 0, 44, 0, 0, 141, 204, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 92, 88, 88, 88, 88, 88, 88, 88, 90, 40, 0, 0, 0, 16, 0, 132, 0, 57, 0, 12, 0, 9, 48, 4, 128, 0, 192, 0, 147, 0, 52, 0, 0, 0, 0, 33, 140, 28, 28, 28, 28, 28, 28, 28, 76, 102, 0, 0, 0, 1, 0, 10, 80, 27, 160, 86, 161, 65, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 171, 186, 0, 0, 0, 0, 0, 0, 68, 0, 27, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 98, 0, 60, 109, 0, 18, 76, 32, 44, 109, 32, 103, 12, 32, 61, 189, 48, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 52, 0, 0, 88, 0, 0, 88, 83, 0, 93, 108, 48, 88, 6, 112, 88, 6, 112, 88, 8, 96, 92, 188, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 98, 0, 60, 108, 16, 118, 4, 32, 133, 0, 0, 103, 6, 32, 28, 170, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 32, 0, 9, 64, 3, 89, 64, 60, 109, 64, 118, 9, 64, 133, 9, 64, 119, 9, 64, 28, 172, 64, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 98, 0, 44, 108, 16, 119, 42, 64, 139, 153, 48, 103, 1, 0, 28, 172, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 144, 13, 64, 62, 64, 78, 80, 13, 0, 13, 0, 13, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 83, 16, 60, 109, 64, 118, 9, 64, 133, 9, 64, 103, 9, 64, 28, 173, 64, 1, 25, 64, 27, 171, 0, 0, 16, 0, 0, 0, 0, 52, 0, 0, 88, 0, 0, 88, 83, 0, 93, 109, 16, 88, 10, 48, 88, 10, 48, 88, 10, 48, 88, 10, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 55, 19, 73, 73, 73, 73, 73, 0, 0, 0, 0, 17, 70, 34, 88, 88, 88, 88, 88, 88, 197, 16, 0, 0, 52, 0, 88, 0, 88, 4, 88, 105, 90, 192, 94, 192, 88, 119, 88, 12, 0, 0, 0, 0, 0, 0, 0, 36, 73, 73, 73, 73, 73, 73, 73, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 38, 16, 92, 109, 168, 176, 88, 10, 48, 208, 88, 10, 48, 208, 88, 10, 48, 208, 88, 10, 48, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 0, 93, 109, 16, 88, 10, 48, 88, 10, 48, 88, 10, 48, 88, 10, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 98, 0, 44, 108, 32, 118, 6, 112, 133, 5, 128, 103, 7, 112, 27, 171, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 0, 92, 109, 48, 88, 7, 96, 88, 6, 112, 88, 8, 96, 92, 172, 16, 88, 16, 0, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 83, 16, 60, 109, 64, 118, 9, 64, 133, 9, 64, 119, 9, 64, 28, 173, 64, 0, 25, 64, 0, 9, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0, 35, 80, 93, 96, 88, 0, 88, 0, 88, 0, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 97, 0, 60, 108, 0, 75, 18, 0, 5, 199, 0, 68, 13, 16, 44, 170, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 23, 0, 93, 48, 109, 48, 28, 0, 28, 0, 28, 0, 13, 96, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 3, 16, 87, 10, 48, 87, 10, 48, 87, 10, 48, 88, 11, 48, 29, 189, 48, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 4, 133, 28, 73, 87, 11, 131, 10, 192, 5, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 19, 3, 132, 92, 12, 88, 156, 28, 27, 182, 136, 12, 146, 229, 9, 80, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, 4, 74, 90, 10, 194, 6, 192, 28, 148, 119, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65, 4, 149, 43, 73, 103, 28, 162, 10, 192, 6, 144, 7, 80, 108, 0, 16, 0, 0, 0, 0, 0, 0, 0, 37, 84, 55, 155, 0, 179, 6, 128, 28, 16, 141, 187, 0, 0, 0, 0, 0, 0, 0, 0, 2, 112, 10, 48, 12, 16, 12, 16, 75, 0, 91, 0, 12, 16, 12, 16, 10, 48, 2, 112, 0, 0, 0, 1, 41, 41, 41, 41, 41, 41, 41, 41, 19, 0, 0, 0, 114, 0, 42, 0, 13, 0, 13, 0, 11, 80, 10, 80, 13, 0, 13, 0, 42, 0, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27, 177, 83, 70, 76, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
++static const uint8_t mf_roboto[2868] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 58, 58, 58, 58, 41, 0, 42, 1, 0, 0, 0, 0, 35, 80, 85, 160, 84, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 16, 0, 161, 160, 2, 164, 128, 9, 203, 162, 2, 119, 32, 75, 205, 144, 7, 58, 0, 10, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 177, 0, 12, 156, 16, 58, 9, 64, 29, 32, 0, 5, 216, 0, 17, 10, 64, 104, 8, 80, 28, 188, 16, 0, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 16, 0, 73, 160, 48, 114, 146, 128, 58, 168, 16, 1, 55, 48, 0, 151, 137, 3, 121, 26, 2, 21, 152, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 11, 155, 0, 13, 12, 0, 11, 167, 0, 10, 209, 48, 104, 105, 192, 119, 11, 160, 28, 171, 208, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 66, 115, 98, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 8, 64, 12, 0, 57, 0, 88, 0, 88, 0, 73, 0, 27, 0, 10, 32, 2, 144, 0, 16, 0, 0, 113, 0, 41, 0, 11, 16, 7, 80, 6, 112, 5, 112, 7, 96, 9, 48, 11, 0, 115, 0, 16, 0, 0, 0, 0, 16, 3, 128, 154, 187, 10, 193, 40, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 176, 0, 0, 208, 0, 124, 252, 96, 17, 209, 0, 0, 208, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 104, 133, 48, 0, 0, 0, 0, 0, 0, 70, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 59, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 131, 0, 176, 3, 128, 8, 48, 11, 0, 41, 0, 116, 0, 112, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 156, 0, 88, 9, 64, 103, 7, 80, 118, 7, 96, 103, 8, 80, 73, 10, 48, 11, 187, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 23, 210, 0, 37, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 49, 0, 44, 156, 16, 118, 9, 64, 0, 11, 32, 0, 74, 0, 2, 193, 0, 11, 48, 0, 110, 187, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 44, 155, 0, 85, 11, 48, 0, 28, 16, 4, 202, 0, 0, 10, 48, 102, 10, 48, 44, 170, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 109, 0, 1, 189, 0, 7, 93, 0, 27, 13, 0, 137, 110, 64, 70, 110, 64, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 34, 16, 12, 187, 48, 12, 0, 0, 13, 167, 0, 7, 43, 80, 0, 6, 128, 56, 7, 96, 10, 172, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 5, 198, 0, 28, 16, 0, 75, 167, 0, 92, 43, 64, 88, 6, 96, 59, 8, 80, 10, 187, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 16, 89, 156, 96, 0, 11, 16, 0, 43, 0, 0, 133, 0, 0, 193, 0, 4, 144, 0, 10, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 156, 0, 73, 10, 48, 43, 44, 16, 11, 187, 0, 88, 9, 64, 104, 9, 80, 28, 171, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 154, 0, 103, 11, 32, 118, 9, 64, 75, 61, 64, 6, 139, 48, 0, 28, 0, 7, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 56, 0, 0, 0, 74, 1, 0, 0, 0, 0, 0, 18, 71, 0, 0, 1, 89, 118, 48, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 168, 107, 48, 59, 129, 0, 105, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 204, 32, 0, 0, 0, 59, 187, 32, 1, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 60, 96, 0, 1, 124, 32, 4, 184, 16, 89, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 76, 183, 82, 28, 0, 89, 1, 193, 6, 112, 0, 0, 6, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 138, 169, 16, 8, 64, 2, 128, 25, 9, 162, 144, 85, 86, 100, 98, 100, 146, 131, 99, 100, 161, 146, 129, 70, 107, 169, 128, 11, 1, 1, 0, 3, 167, 130, 0, 0, 2, 16, 0, 0, 0, 0, 0, 17, 0, 0, 183, 0, 1, 203, 0, 5, 122, 32, 10, 54, 112, 30, 171, 176, 89, 34, 193, 148, 0, 134, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 33, 0, 77, 172, 80, 74, 3, 176, 74, 23, 128, 77, 173, 64, 74, 1, 192, 74, 2, 192, 78, 204, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 9, 170, 160, 59, 0, 194, 104, 0, 33, 104, 0, 0, 88, 0, 49, 43, 0, 193, 8, 204, 128, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 77, 172, 64, 74, 1, 208, 74, 0, 193, 74, 0, 193, 74, 0, 209, 74, 3, 192, 78, 203, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 34, 16, 77, 170, 80, 74, 0, 0, 74, 17, 0, 77, 170, 32, 74, 0, 0, 74, 0, 0, 78, 204, 112, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 34, 16, 77, 170, 80, 74, 0, 0, 74, 0, 0, 78, 204, 16, 74, 0, 0, 74, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 11, 170, 160, 74, 0, 178, 104, 0, 0, 104, 8, 146, 104, 3, 179, 60, 0, 163, 8, 203, 177, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 17, 74, 0, 118, 74, 0, 118, 74, 17, 134, 77, 170, 214, 74, 0, 118, 74, 0, 118, 74, 0, 118, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 59, 59, 59, 59, 59, 59, 59, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 12, 32, 0, 12, 32, 0, 12, 32, 0, 12, 32, 0, 12, 32, 164, 13, 16, 76, 200, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 32, 74, 4, 176, 74, 29, 32, 74, 181, 0, 78, 228, 0, 76, 60, 0, 74, 8, 112, 74, 1, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 78, 204, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 16, 79, 32, 8, 192, 78, 112, 13, 192, 74, 176, 58, 192, 74, 177, 134, 192, 74, 102, 194, 192, 74, 29, 146, 192, 74, 11, 66, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 17, 78, 16, 118, 78, 128, 118, 74, 177, 118, 74, 88, 118, 74, 11, 150, 74, 4, 230, 74, 0, 182, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 9, 186, 160, 59, 0, 179, 104, 0, 134, 104, 0, 118, 88, 0, 133, 44, 0, 179, 8, 204, 128, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 33, 0, 77, 171, 128, 74, 0, 209, 74, 0, 194, 77, 154, 160, 75, 50, 0, 74, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 10, 171, 144, 74, 0, 179, 103, 0, 133, 103, 0, 133, 103, 0, 133, 59, 0, 194, 8, 204, 160, 0, 18, 195, 0, 0, 16, 0, 0, 0, 0, 0, 0, 2, 33, 0, 61, 172, 80, 58, 2, 192, 58, 2, 192, 61, 172, 80, 59, 45, 16, 58, 7, 112, 58, 1, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 0, 28, 156, 64, 88, 3, 160, 60, 32, 0, 5, 203, 32, 16, 6, 160, 119, 3, 176, 27, 188, 64, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 32, 122, 234, 144, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 32, 88, 0, 208, 88, 0, 208, 88, 0, 208, 88, 0, 208, 88, 0, 208, 73, 0, 208, 11, 188, 96, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 17, 149, 0, 179, 74, 1, 208, 13, 5, 144, 10, 57, 64, 5, 124, 0, 1, 218, 0, 0, 181, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 1, 0, 17, 133, 10, 96, 163, 88, 12, 144, 193, 43, 42, 176, 192, 12, 86, 164, 160, 11, 162, 122, 112, 8, 208, 62, 64, 5, 160, 14, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 32, 75, 3, 192, 12, 58, 64, 4, 204, 0, 0, 215, 0, 5, 189, 0, 13, 41, 96, 106, 2, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 32, 150, 3, 192, 44, 9, 80, 10, 76, 0, 3, 231, 0, 0, 209, 0, 0, 193, 0, 0, 193, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 16, 90, 172, 144, 0, 12, 32, 0, 105, 0, 1, 193, 0, 8, 96, 0, 44, 0, 0, 141, 204, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 92, 88, 88, 88, 88, 88, 88, 88, 90, 40, 0, 0, 0, 16, 0, 132, 0, 57, 0, 12, 0, 9, 48, 4, 128, 0, 192, 0, 147, 0, 52, 0, 0, 0, 0, 33, 140, 28, 28, 28, 28, 28, 28, 28, 76, 102, 0, 0, 0, 1, 0, 10, 80, 27, 160, 86, 161, 65, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 171, 186, 0, 0, 0, 0, 0, 0, 68, 0, 27, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 98, 0, 60, 109, 0, 18, 76, 32, 44, 109, 32, 103, 12, 32, 61, 189, 48, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 52, 0, 0, 88, 0, 0, 88, 83, 0, 93, 108, 48, 88, 6, 112, 88, 6, 112, 88, 8, 96, 92, 188, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 98, 0, 60, 108, 16, 118, 4, 32, 133, 0, 0, 103, 6, 32, 28, 171, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 32, 0, 9, 64, 3, 89, 64, 60, 109, 64, 118, 9, 64, 133, 9, 64, 119, 9, 64, 28, 172, 64, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 98, 0, 44, 108, 16, 119, 42, 64, 139, 153, 48, 103, 1, 0, 28, 172, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 144, 13, 64, 62, 64, 78, 80, 13, 0, 13, 0, 13, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 83, 16, 60, 109, 64, 118, 9, 64, 133, 9, 64, 103, 9, 64, 28, 173, 64, 1, 25, 64, 27, 171, 0, 0, 16, 0, 0, 0, 0, 52, 0, 0, 88, 0, 0, 88, 83, 0, 93, 109, 16, 88, 10, 48, 88, 10, 48, 88, 10, 48, 88, 10, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 55, 19, 73, 73, 73, 73, 73, 0, 0, 0, 0, 17, 70, 34, 88, 88, 88, 88, 88, 88, 197, 16, 0, 0, 52, 0, 88, 0, 88, 4, 88, 105, 90, 192, 94, 192, 88, 119, 88, 12, 0, 0, 0, 0, 0, 0, 0, 36, 73, 73, 73, 73, 73, 73, 73, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 38, 16, 92, 109, 168, 176, 88, 10, 48, 208, 88, 10, 48, 208, 88, 10, 48, 208, 88, 10, 48, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 0, 93, 109, 16, 88, 10, 48, 88, 10, 48, 88, 10, 48, 88, 10, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 98, 0, 44, 108, 32, 118, 6, 128, 133, 5, 128, 103, 7, 112, 27, 171, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 0, 92, 109, 48, 88, 7, 96, 88, 6, 112, 88, 8, 96, 92, 172, 16, 88, 16, 0, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 83, 16, 60, 109, 64, 118, 9, 64, 133, 9, 64, 119, 9, 64, 28, 173, 64, 0, 25, 64, 0, 9, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0, 35, 80, 93, 96, 88, 0, 88, 0, 88, 0, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 97, 0, 60, 108, 0, 75, 18, 0, 5, 199, 0, 68, 13, 16, 44, 170, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 23, 0, 93, 48, 109, 48, 28, 0, 28, 0, 28, 0, 13, 96, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 3, 16, 87, 10, 48, 87, 10, 48, 87, 10, 48, 88, 11, 48, 29, 189, 48, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 4, 133, 28, 73, 87, 11, 131, 10, 192, 5, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 19, 3, 132, 92, 12, 88, 156, 28, 27, 182, 136, 12, 146, 229, 9, 80, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, 4, 74, 90, 10, 194, 6, 192, 28, 148, 119, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65, 4, 149, 43, 73, 103, 28, 162, 10, 192, 6, 144, 7, 80, 108, 0, 16, 0, 0, 0, 0, 0, 0, 0, 37, 84, 55, 155, 0, 179, 6, 128, 28, 16, 141, 187, 0, 0, 0, 0, 0, 0, 0, 0, 2, 112, 10, 48, 12, 16, 12, 16, 75, 0, 91, 0, 12, 16, 12, 16, 10, 48, 2, 112, 0, 0, 0, 1, 41, 41, 41, 41, 41, 41, 41, 41, 19, 0, 0, 0, 114, 0, 42, 0, 13, 0, 13, 0, 11, 80, 10, 80, 13, 0, 13, 0, 42, 0, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27, 177, 83, 70, 76, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 +static const uint8_t mf_bar_fill[16] = {0, 2, 10, 14, 2, 14, 15, 15, 10, 15, 15, 15, 14, 15, 15, 15};   /* sudut kiri atas bar, 0-15 */
 +static const uint8_t mf_bar_ring[16] = {0, 2, 10, 14, 2, 14, 6, 1, 10, 6, 0, 0, 14, 1, 0, 0};
 diff --git a/keyboards/a_jazz/ak820pro/graphics/res/theme_assets.h b/keyboards/a_jazz/ak820pro/graphics/res/theme_assets.h
@@ -1053,10 +1462,128 @@ index 00000000..687ca5be
 +bool theme_pending(void);
 +bool theme_step(void);               /* one cell or one clear band; false: the bus is busy */
 diff --git a/keyboards/a_jazz/ak820pro/hid_protocol.c b/keyboards/a_jazz/ak820pro/hid_protocol.c
-index 4d7c46c1..0146c835 100644
+index 4d7c46c1..fc38c988 100644
 --- a/keyboards/a_jazz/ak820pro/hid_protocol.c
 +++ b/keyboards/a_jazz/ak820pro/hid_protocol.c
-@@ -383,6 +383,9 @@ enum {
+@@ -203,6 +203,11 @@ enum {
+     FC_STATUS       = 0x07,  // -> busy[1]
+     FC_UNLOCK       = 0x08,  // on[1]  (animation slots)
+     FC_CRC_NEXT     = 0x09,  // continue a running CRC -> crc[4] when done
++    /* The owner's, for GIFs: several numbered packets on their way at once,
++     * where FC_WRITE_DATA is one question and one answer at a time. */
++    FC_STREAM       = 0x0A,  // seq[1], bytes[28] -> status, the seq it waits for; after FC_WRITE_BEGIN, which starts at 0
++    FC_ERASE_BLOCK  = 0x0B,  // addr[3]            (32K, aligned)
++    FC_GIF_INFO     = 0x0C,  // -> slots[1], frames[1], showing[1], 0, then for each slot count[1], id[4]
+     // status codes returned in data[3]
+     FS_OK           = 0x00,
+     FS_BUSY         = 0x01,  // chip busy -- resend this packet
+@@ -221,9 +226,9 @@ enum {
+ // thread switch, ~0.04-0.2 ms at this ISR load, so 1024 bytes were 40-200 ms
+ // of main loop (the 10-31 audit, F-001; the "~0.3 ms" this said was the
+ // bare-metal SPI's).
+-#define CRC_SLICE    1024u
+-#define CRC_CHUNK    32u
+-#define CRC_SLICE_MS 8u
++#define CRC_SLICE    8192u   /* the time limit is what counts since the reads go 32 bytes a call */
++#define CRC_CHUNK    256u
++#define CRC_SLICE_MS 4u
+ static uint32_t crc_addr, crc_left, crc_acc;
+ 
+ // One chip operation a main-loop pass (F-001): a CRC slice, a page program or
+@@ -241,6 +246,7 @@ static uint32_t fw_addr  = 0;      // flash address of pg[0]
+ static uint16_t fw_fill  = 0;      // bytes buffered
+ static uint8_t  fw_pg[256];
+ static bool     fw_open  = false;
++static uint8_t  fw_seq   = 0;      // FC_STREAM's next packet
+ 
+ static uint8_t flash_flush_page(void) {
+     if (!fw_fill) return FS_OK;
+@@ -253,6 +259,19 @@ static uint8_t flash_flush_page(void) {
+     return FS_OK;
+ }
+ 
++/* Buffer, flushing whenever a full page is ready. On FS_BUSY nothing is
++ * consumed, so the host simply re-sends the identical packet. */
++static uint8_t flash_feed(const uint8_t *src, uint8_t n) {
++    for (uint8_t i = 0; i < n; i++) {
++        fw_pg[fw_fill++] = src[i];
++        if (fw_fill == sizeof fw_pg) {
++            uint8_t st = flash_flush_page();
++            if (st != FS_OK) { fw_fill -= (uint16_t)(i + 1); return st; }
++        }
++    }
++    return FS_OK;
++}
++
+ static void flash_command(uint8_t *data, uint8_t length) {
+     uint8_t  cmd = data[2];
+     uint8_t *p   = &data[3];
+@@ -278,6 +297,7 @@ static void flash_command(uint8_t *data, uint8_t length) {
+             return;
+ 
+         case FC_UNLOCK:
++            if (p[0]) anim_stop();   /* a host is about to replace a GIF: writes are refused under one */
+             flash_set_unlocked(p[0] != 0);
+             data[3] = FS_OK;
+             return;
+@@ -292,7 +312,7 @@ static void flash_command(uint8_t *data, uint8_t length) {
+             // A page-aligned start keeps every later flush inside one page.
+             if (a & 0xFFu)                  { data[3] = FS_BADARG;  return; }
+             if (!flash_writable(a, 1))      { data[3] = FS_REFUSED; return; }
+-            fw_addr = a; fw_fill = 0; fw_open = true;
++            fw_addr = a; fw_fill = 0; fw_seq = 0; fw_open = true;
+             data[3] = FS_OK;
+             return;
+ 
+@@ -300,19 +320,37 @@ static void flash_command(uint8_t *data, uint8_t length) {
+             if (!fw_open)                   { data[3] = FS_BADARG;  return; }
+             uint8_t n = p[0];
+             if (n == 0 || n > length - 4)   { data[3] = FS_BADARG;  return; }
+-            // Buffer, flushing whenever a full page is ready. On FS_BUSY nothing
+-            // is consumed, so the host simply re-sends the identical packet.
+-            for (uint8_t i = 0; i < n; i++) {
+-                fw_pg[fw_fill++] = p[1 + i];
+-                if (fw_fill == sizeof fw_pg) {
+-                    uint8_t st = flash_flush_page();
+-                    if (st != FS_OK) { fw_fill -= (uint16_t)(i + 1); data[3] = st; return; }
+-                }
+-            }
+-            data[3] = FS_OK;
++            data[3] = flash_feed(&p[1], n);
++            return;
++        }
++
++        case FC_STREAM: {
++            /* A packet out of turn (one before it was refused or lost) isn't
++             * taken: the answer says which one to go on from. */
++            uint8_t st = !fw_open || length < 32 ? FS_BADARG : data[3] != fw_seq ? FS_BUSY : flash_feed(&data[4], 28);
++            if (st == FS_OK) fw_seq++;
++            data[3] = st;
++            data[4] = fw_seq;
+             return;
+         }
+ 
++        case FC_ERASE_BLOCK:
++            if (flash_pass_used || flash_busy()) { data[3] = FS_BUSY; return; }
++            flash_pass_used = true;
++            data[3] = flash_erase_block(a) ? FS_OK : FS_REFUSED;
++            return;
++
++        case FC_GIF_INFO:
++            if (length < 32) { data[3] = FS_BADARG; return; }
++            if (flash_pass_used || flash_busy()) { data[3] = FS_BUSY; return; }
++            flash_pass_used = true;
++            memset(&data[3], 0, (size_t)length - 3u);
++            data[4] = GIF_SLOTS;
++            data[5] = GIF_FRAMES;
++            data[6] = anim_active() ? 1 : 0;
++            for (uint8_t s = 0; s < GIF_SLOTS; s++) data[8 + s * 5] = gif_info(s, &data[9 + s * 5]);
++            return;
++
+         case FC_WRITE_END:
+             data[3] = flash_flush_page();
+             if (data[3] == FS_OK) fw_open = false;
+@@ -383,6 +421,9 @@ enum {
       * dur_lo]. Seconds, big-endian, 16 bits -> 18.2 h, well past any track.
       * state 0 hands the band back to the clock. */
      TEXT_PLAYBACK = 0x04,
@@ -1066,7 +1593,7 @@ index 4d7c46c1..0146c835 100644
  };
  
  static inline bool is_text_cmd(const uint8_t *data, uint8_t length) {
-@@ -445,6 +448,12 @@ static bool text_command_inner(uint8_t *data, uint8_t length) {
+@@ -445,6 +486,12 @@ static bool text_command_inner(uint8_t *data, uint8_t length) {
                  return true;
              }
              return false;
@@ -1262,7 +1789,7 @@ index 09207551..c5cabf65 100644
  };
  #endif
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu.c b/keyboards/a_jazz/ak820pro/menu/menu.c
-index c7827c59..7f973bf5 100644
+index c7827c59..99daeae0 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu.c
 @@ -1,9 +1,9 @@
@@ -1294,7 +1821,15 @@ index c7827c59..7f973bf5 100644
  
  /* --- The tree ---------------------------------------------------------------
   * Every row a node of its own (options included: the top level's "Clock 24h"
-@@ -68,241 +65,42 @@ enum {
+@@ -61,248 +58,50 @@ enum {
+     N_BV2,                                                      /* 57: Battery's third readout, Both (JD, 10-26) */
+     N_DEFAULTS,                                                 /* 58: Reset settings (JD, 10-27), its confirm as a frame */
+     N_PROBE, N_PROW,                                            /* 59-60: dev builds' Floor probe (11-04; the Write test's, 10-27 to 11-04); a row's index in val */
+-    N_FONT, N_FOPT,                                             /* 61-62: Font (10-28), its page; an option, its face in val */
++    N_GIF, N_FREE62,                                            /* 61-62: Font's until the owner's menu; 61 is Show GIF now */
+     N_BV3,                                                      /* 63: Battery's fourth readout, Icon only (JD, 10-27) */
+     N_COUNT
+ };
  /* RK_ITEM's signature holds the node in bits 8-13, under its kind's bit 14:
   * 63 is the last that fits (0x7F00-0x7FFF, below RK_TEXT's 0x8000). */
  _Static_assert(N_COUNT <= 64, "a row's node is 6 bits");   /* 64 since Icon only: the next node widens row_sig */
@@ -1317,9 +1852,10 @@ index c7827c59..7f973bf5 100644
 -                                     N_PROFILES, N_MUSIC, N_FONT, N_DEFAULTS, N_DIAG, N_HELP, N_EXIT};
 +/* The owner's menu (firmware/theme, 12-30): twelve rows, three pages of four.
 + * Help is under Diagnostics; Font is gone, the design having one face. */
-+static const uint8_t top_rows[]   = {N_LIGHT, N_SCREEN,   N_CONN,     N_POWER,
-+                                     N_IND,   N_CLOCK,    N_BATT,     N_PROFILES,
-+                                     N_MUSIC, N_DEFAULTS, N_DIAG,     N_EXIT};
++static const uint8_t top_rows[]   = {N_GIF,      N_LIGHT, N_SCREEN,   N_CONN,
++                                     N_POWER,    N_IND,   N_CLOCK,    N_BATT,
++                                     N_PROFILES, N_MUSIC, N_DEFAULTS, N_DIAG,
++                                     N_EXIT};
  static const uint8_t light_rows[] = {N_BACK, N_EFFECT, N_BRIGHT, N_HUE, N_SAT, N_SPEED, N_LIGHTS};
  static const uint8_t ind_rows[]   = {N_BACK, N_LOCKS, N_CHGL};
  static const uint8_t conn_rows[]  = {N_BACK, N_BT0, N_BT1, N_BT2, N_PAIRNOW};   /* P3: on BT */
@@ -1563,7 +2099,7 @@ index c7827c59..7f973bf5 100644
  
  /* The live effect uses speed as its second colour (Alphas/Mods): Lighting's
   * row and editor are Second color then, not Speed (P1b). */
-@@ -313,107 +111,72 @@ static bool two_tone(void) {
+@@ -313,107 +112,74 @@ static bool two_tone(void) {
  }
  
  static const char *label_of(uint8_t node) {
@@ -1624,6 +2160,7 @@ index c7827c59..7f973bf5 100644
 -        case N_MORE:   return "More info";    /* P1d */
 -        default: break;
 +        case N_BACK:     return "Back";
++        case N_GIF:      return "Show GIF";
 +        case N_LIGHT:    return "Lighting";
 +        case N_SCREEN:   return "Screen";
 +        case N_CONN:     return "Connection";
@@ -1711,6 +2248,7 @@ index c7827c59..7f973bf5 100644
 -static const uint16_t pal[MP_N] = {MENU_LIT, MENU_DIM, MENU_LEAVE, MENU_WHITE, MENU_GREY, MENU_TRACK, MENU_CURSOR};
 -uint16_t menu_color(uint8_t i) { return i < MP_N ? pal[i] : 0; }
 +        case N_BACK:     return MIC_BACK;
++        case N_GIF:      return MIC_GIF;
 +        case N_LIGHT:    return MIC_LIGHTING;
 +        case N_SCREEN:   return MIC_SCREEN;
 +        case N_CONN:     return MIC_CONNECTION;
@@ -1730,7 +2268,7 @@ index c7827c59..7f973bf5 100644
  
  /* --- State ------------------------------------------------------------------ */
  
-@@ -426,33 +189,12 @@ static uint8_t  title_id;                   /* the latched title: a screen's, a
+@@ -426,33 +192,12 @@ static uint8_t  title_id;                   /* the latched title: a screen's, a
  static uint8_t  flash_id;                   /* 0 none */
  static uint16_t flash_t0;                   /* 16-bit ms */
  static uint8_t  confirm_page;               /* Reset counters: 0 the question, 1 done */
@@ -1767,7 +2305,7 @@ index c7827c59..7f973bf5 100644
  static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (32-bit: the backstop is 180 s) */
  /* P5b: the profiles as the rows show them. Each row read the store itself
   * at every scan, a crc or two a time: 1.8 ms a pass more on the top level
-@@ -461,7 +203,7 @@ static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (
+@@ -461,7 +206,7 @@ static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (
   * under the row ISR. So it's read at most every 128 ms, and at once after a
   * click or a host's write; a key's load or a live change shows within the
   * 128 ms. pfs (P5d's eight slots): bits 0-7 the valid slots, 8-11 the
@@ -1776,7 +2314,7 @@ index c7827c59..7f973bf5 100644
   * (prof_write_failed() at the last tick, so its rise says so) and, bits
   * 2-7, the 128 ms tick of the last read. A row's first need after it's
   * stale reads it afresh, so nothing is read on pages without these rows. */
-@@ -528,50 +270,22 @@ static uint8_t effects(void) {
+@@ -528,50 +273,22 @@ static uint8_t effects(void) {
  }
  static uint8_t pfs_saved(void);
  static uint8_t pfs_nth(uint8_t k);
@@ -1830,7 +2368,7 @@ index c7827c59..7f973bf5 100644
      if (node == N_PROFILES) {   /* P5d: row i the (i - 1)th saved slot, its slot in val; then Save new */
          if (!i) return N_BACK;
          uint8_t s = pfs_nth((uint8_t)(i - 1u));
-@@ -593,19 +307,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
+@@ -593,19 +310,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
  static bool is_topic(uint8_t node) { return node == N_TOPIC0; }
  static bool is_list(uint8_t node) {
      return node == N_TOP || node == N_DIAG || node == N_HELP || node == N_LIGHT || node == N_IND || node == N_CONN ||
@@ -1853,7 +2391,7 @@ index c7827c59..7f973bf5 100644
  static bool is_ind_editor(uint8_t node) { return node == N_LOCKS || node == N_CHGL; }   /* P2a */
  static bool is_editor(uint8_t node) { return node == N_SCREEN || (node >= N_BRIGHT && node <= N_SPEED) || is_ind_editor(node); }
  static bool is_confirm(uint8_t node) {   /* the confirm geometry's pages */
-@@ -627,7 +333,6 @@ static uint8_t field_of(uint8_t node) {
+@@ -627,7 +336,6 @@ static uint8_t field_of(uint8_t node) {
          case N_SCREEN: return ME_LCD;
          case N_LOCKS:  return ME_LOCKS;
          case N_CHGL:   return ME_CHG;
@@ -1861,7 +2399,7 @@ index c7827c59..7f973bf5 100644
          default:       return ME_NONE;
      }
  }
-@@ -638,252 +343,136 @@ static int8_t effect_index(uint8_t mode) {
+@@ -638,252 +346,136 @@ static int8_t effect_index(uint8_t mode) {
  }
  /* An option's value: the effect's mode, or Lights' enable. */
  static uint8_t option_value(uint8_t node, uint8_t val) { return node == N_EFFOPT ? env_effect_mode(val) : val; }
@@ -2157,7 +2695,7 @@ index c7827c59..7f973bf5 100644
 +       T_FLASH,   /* from here: a message for a moment, with no icon */
 +       T_SAVED = T_FLASH, T_CANCELLED, T_RESET_DONE, T_NOW_BT1, T_NOW_BT2, T_NOW_BT3,
 +       T_ALREADY_BT1, T_ALREADY_BT2, T_ALREADY_BT3, T_PAIR_STOPPED, T_LOADED, T_LOADED_NOFX, T_DELETED, T_RENAMED,
-+       T_DEFAULTS_DONE,
++       T_DEFAULTS_DONE, T_NO_GIF,
 +       T_ERROR,   /* and from here in red */
 +       T_BOOT_BUSY = T_ERROR, T_PBUSY, T_SAVE_FAILED, T_PFULL, T_TEXTS,
 +       T_PSLOT0 = T_TEXTS };   /* + slot: its name */
@@ -2173,7 +2711,7 @@ index c7827c59..7f973bf5 100644
 +    [T_NOW_BT2] = "Now on BT2", [T_NOW_BT3] = "Now on BT3", [T_ALREADY_BT1] = "Already on BT1",
 +    [T_ALREADY_BT2] = "Already on BT2", [T_ALREADY_BT3] = "Already on BT3", [T_PAIR_STOPPED] = "Pairing stopped",
 +    [T_LOADED] = "Loaded", [T_LOADED_NOFX] = "Loaded, no effect", [T_DELETED] = "Deleted", [T_RENAMED] = "Renamed",
-+    [T_DEFAULTS_DONE] = "Settings reset", [T_BOOT_BUSY] = "Try again", [T_PBUSY] = "Busy, try again",
++    [T_DEFAULTS_DONE] = "Settings reset", [T_NO_GIF] = "No GIF yet", [T_BOOT_BUSY] = "Try again", [T_PBUSY] = "Busy, try again",
 +    [T_SAVE_FAILED] = "Save failed", [T_PFULL] = "Full: delete one",
 +};
 +static uint8_t screen_title(void) {
@@ -2226,7 +2764,7 @@ index c7827c59..7f973bf5 100644
  /* --- P5c: Rename's capture --------------------------------------------------- */
  
  /* rn: the capture's state in bits 0-1 (plans/SETTINGS-PROFILES-PLAN.md,
-@@ -892,8 +481,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
+@@ -892,8 +484,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
  enum { RN_OFF = 0, RN_WAIT = 1, RN_CAPTURE = 2, RN_DRAIN = 3, RN_STATE = 3, RN_ENTER = 4, RN_ESC = 8, RN_EDITED = 16 };
  static uint8_t rn;
  static void          rename_open(uint8_t slot, uint32_t now);   /* below, with the confirms */
@@ -2235,7 +2773,7 @@ index c7827c59..7f973bf5 100644
  static menu_result_t rename_commit(uint32_t now);
  
  /* A key's character: US QWERTY's, the board seeing keycodes, not the host's
-@@ -973,8 +560,7 @@ void menu_rename_task(bool showing, uint32_t now) {
+@@ -973,8 +563,7 @@ void menu_rename_task(bool showing, uint32_t now) {
  static uint16_t pfs_get(void) {
      if (pfs_flags & PFS_STALE) {
          uint8_t rec[PROF_REC], a = prof_active_rec(rec), v = prof_valid_mask();
@@ -2245,7 +2783,7 @@ index c7827c59..7f973bf5 100644
          pfs_flags &= (uint8_t)~PFS_STALE;
      }
      return pfs;
-@@ -985,7 +571,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
+@@ -985,7 +574,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
      uint8_t a = (uint8_t)((pfs_get() >> 8) & 15u);
      return a < PROF_SLOTS ? a : 0xFFu;
  }
@@ -2253,7 +2791,7 @@ index c7827c59..7f973bf5 100644
  /* P5d's list: how many are saved; the kth saved slot (0xFF none); a slot's
   * place among the saved ones before it, so a saved slot's row is 1 + that. */
  static uint8_t pfs_saved(void) {
-@@ -1018,8 +603,7 @@ static void prof_list_fit(frame_t *f) {
+@@ -1018,8 +606,7 @@ static void prof_list_fit(frame_t *f) {
  /* P5e: the preview (JD, 10-26: "preload the profile as the user scrolls
   * over it"): a saved slot's lighting and LCD level, unsaved, in an
   * ME_PROFILE edit (menu_edit.c snapshots and restores the live settings,
@@ -2263,7 +2801,7 @@ index c7827c59..7f973bf5 100644
  static void pv_show(uint8_t slot) {
      if (slot == pv) return;
      if (slot >= PROF_SLOTS) {
-@@ -1034,40 +618,180 @@ static void pv_show(uint8_t slot) {
+@@ -1034,40 +621,180 @@ static void pv_show(uint8_t slot) {
      pv = slot;
      pfs_flags |= PFS_STALE;
  }
@@ -2275,7 +2813,40 @@ index c7827c59..7f973bf5 100644
 +    prof_name(s, rec, out);
 +    return out;
 +}
-+
+ 
+-/* --- The list geometry (C8): 0 the title, 1 the separator, 2 the scrollbar,
+- * 3-10 the rows. The scrollbar's slot comes before the rows so a page step
+- * shows the new position first, then the text flows in (JD, 10-24: it moved
+- * only after all the text, a second or two). A row is one slot in half rows
+- * (JD: by efficiency). Every text slot's 20 cells are x 4-123 and its 1 px
+- * trail x 124; its lead is x 3 for the title and the confirm's lines, and x
+- * 0-3 for a list row: the cursor's three columns and its 1 px gap (JD, 10-24:
+- * x 0-2 were black, so nothing moved). The title's chunks: the lead and cells
+- * 0-9, then cells 10-19 and the trail. A row's: its lead first, alone (the
+- * cursor has its own colour: JD, 10-24, it "kinda blends into" a lit icon;
+- * one piece, 112 B), then cells 0-9, then cells 10-19 and the trail. */
+-#define S_TITLE 0
+-#define S_SEP   1
+-#define S_BAR   2
+-#define S_ROW0  3
+-#define ROW_Y0  (geo()->row_y0)     /* 15; Large's 16 */
+-#define ROW_H   (geo()->row_h)      /* 14; Large's 16 */
+-#define TEXT_X  4
+-#define ROW_LEAD 4
+-#define HALF_W  60u                 /* ten of Small's cells, seven and a half of Large's: x 64 in both */
+-#define CHUNK_MAX (HALF_W + 1u)     /* 61: a lead or a trail pixel with them */
+-#define BAR_X   125
+-#define BAR_Y0  ROW_Y0
+-#define BAR_H   ((uint16_t)(ROWS * ROW_H))   /* 112 in both */
+-#define BITS_MAX 64
+-
+-/* A row's content: what the slot shows, for its signature and its painter. */
+-struct row_s { uint8_t kind; uint8_t node; uint8_t val; bool bullet, lit; uint8_t line; };
+-enum { RK_BLANK = 0, RK_ITEM, RK_TEXT, RK_ABOUT, RK_VALUE, RK_NOTE,   /* RK_NOTE: P4's note under Battery */
+-       RK_PNOTE,                                                      /* P5b: a slot's summary, node the slot's */
+-       RK_MORE };                                                     /* P1d: More info's, its line in line */
+-
+-/* P1b's value rows (Lighting's, and the top level's Screen): which one, for
 +/* --- What the panel shows ------------------------------------------------------
 + * The owner's design (firmware/theme/aset/menu). Every slot is one rectangle
 + * composed by the CPU from the fonts and icons in graphics/res/
@@ -2439,45 +3010,12 @@ index c7827c59..7f973bf5 100644
 +
 +/* --- A list's rows ------------------------------------------------------------- */
 +typedef struct { uint8_t node, val; bool on, lit; } row_t;   /* on: the saved option, the current slot, a switch that's on */
- 
--/* --- The list geometry (C8): 0 the title, 1 the separator, 2 the scrollbar,
-- * 3-10 the rows. The scrollbar's slot comes before the rows so a page step
-- * shows the new position first, then the text flows in (JD, 10-24: it moved
-- * only after all the text, a second or two). A row is one slot in half rows
-- * (JD: by efficiency). Every text slot's 20 cells are x 4-123 and its 1 px
-- * trail x 124; its lead is x 3 for the title and the confirm's lines, and x
-- * 0-3 for a list row: the cursor's three columns and its 1 px gap (JD, 10-24:
-- * x 0-2 were black, so nothing moved). The title's chunks: the lead and cells
-- * 0-9, then cells 10-19 and the trail. A row's: its lead first, alone (the
-- * cursor has its own colour: JD, 10-24, it "kinda blends into" a lit icon;
-- * one piece, 112 B), then cells 0-9, then cells 10-19 and the trail. */
--#define S_TITLE 0
--#define S_SEP   1
--#define S_BAR   2
--#define S_ROW0  3
--#define ROW_Y0  (geo()->row_y0)     /* 15; Large's 16 */
--#define ROW_H   (geo()->row_h)      /* 14; Large's 16 */
--#define TEXT_X  4
--#define ROW_LEAD 4
--#define HALF_W  60u                 /* ten of Small's cells, seven and a half of Large's: x 64 in both */
--#define CHUNK_MAX (HALF_W + 1u)     /* 61: a lead or a trail pixel with them */
--#define BAR_X   125
--#define BAR_Y0  ROW_Y0
--#define BAR_H   ((uint16_t)(ROWS * ROW_H))   /* 112 in both */
--#define BITS_MAX 64
--
--/* A row's content: what the slot shows, for its signature and its painter. */
--struct row_s { uint8_t kind; uint8_t node; uint8_t val; bool bullet, lit; uint8_t line; };
--enum { RK_BLANK = 0, RK_ITEM, RK_TEXT, RK_ABOUT, RK_VALUE, RK_NOTE,   /* RK_NOTE: P4's note under Battery */
--       RK_PNOTE,                                                      /* P5b: a slot's summary, node the slot's */
--       RK_MORE };                                                     /* P1d: More info's, its line in line */
--
--/* P1b's value rows (Lighting's, and the top level's Screen): which one, for
++
 +/* P1b's value rows (Lighting's, the Screen's, the indicators'): which one, for
   * the signature, and the live value, read as it composes (not latched: a
   * value changing between pieces changes the signature, which restarts the
   * slot). */
-@@ -1112,1383 +836,457 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
+@@ -1112,1383 +839,457 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
          }
          case N_HUE:    snprintf(b, n, "%u", (unsigned)((v * 360u) / 256u)); break;
          case N_LIGHTS: snprintf(b, n, "%s", v ? "On" : "Off"); break;
@@ -4048,11 +4586,6 @@ index c7827c59..7f973bf5 100644
 -        bar_ctx_t c = {(uint8_t)(BAR_X0 + k * BAR_BW), bar_edge(), MB_PANEL(pal[MP_GREY]), MB_PANEL(pal[MP_WHITE])};
 -        uint16_t  w = k + 1 == BAR_N ? (uint16_t)(BAR_X1 - c.x0 + 1u) : BAR_BW;
 -        return mb_rows(c.x0, BAR_YT, w, BAR_YB - BAR_YT + 1u, bar_row, &c) ? MS_PAINT_DONE : MS_PAINT_FAILED;
--    }
--    env_ctx_t c = {(uint8_t)(k * ENV_BW), marker_x(), MB_PANEL(pal[MP_WHITE]), MB_PANEL(pal[MP_LIT]), {0}};
--    for (uint8_t i = 0; i < ENV_BW; i++) {
--        uint16_t x = (uint16_t)(c.x0 + i);
--        if (x >= STRIP_X0 && x <= STRIP_X1) c.col[i] = MB_PANEL(hue565((uint8_t)(((x - STRIP_X0) * 256u + 60u) / 120u)));
 +static uint16_t band_sig(uint8_t k) {   /* where the edge, or the marker, falls in it */
 +    int16_t rel;
 +    if (e_bands() == BAR_N) {
@@ -4061,6 +4594,11 @@ index c7827c59..7f973bf5 100644
 +        if (rel > (int16_t)BAR_BW) rel = BAR_BW;
 +        return (uint16_t)(0x4000u | (uint16_t)rel);
      }
+-    env_ctx_t c = {(uint8_t)(k * ENV_BW), marker_x(), MB_PANEL(pal[MP_WHITE]), MB_PANEL(pal[MP_LIT]), {0}};
+-    for (uint8_t i = 0; i < ENV_BW; i++) {
+-        uint16_t x = (uint16_t)(c.x0 + i);
+-        if (x >= STRIP_X0 && x <= STRIP_X1) c.col[i] = MB_PANEL(hue565((uint8_t)(((x - STRIP_X0) * 256u + 60u) / 120u)));
+-    }
 -    return mb_rows(c.x0, ENV_Y0, ENV_BW, ENV_Y1 - ENV_Y0 + 1u, env_row, &c) ? MS_PAINT_DONE : MS_PAINT_FAILED;
 +    rel = (int16_t)(marker_x() - k * HUE_BW + 2);
 +    return (uint16_t)(0x8000u | (rel > 0 && rel < (int16_t)HUE_BW + 5 ? (uint16_t)rel : 0u));
@@ -4239,7 +4777,7 @@ index c7827c59..7f973bf5 100644
  
  static void push(uint8_t node, uint8_t cursor) {
      if (depth >= sizeof stack / sizeof stack[0]) return;   /* four deep at most: P5b's confirms */
-@@ -2500,11 +1298,7 @@ static void flash(uint8_t id, uint32_t now) {
+@@ -2500,11 +1301,7 @@ static void flash(uint8_t id, uint32_t now) {
  }
  
  void menu_open(uint32_t now) {
@@ -4251,7 +4789,7 @@ index c7827c59..7f973bf5 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2517,15 +1311,11 @@ void menu_open(uint32_t now) {
+@@ -2517,15 +1314,11 @@ void menu_open(uint32_t now) {
      push(N_TOP, 0);
      title_id = T_TOP;
      retitle(now);
@@ -4268,7 +4806,7 @@ index c7827c59..7f973bf5 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2539,52 +1329,22 @@ void menu_return_from_diag(uint32_t now) {
+@@ -2539,52 +1332,22 @@ void menu_return_from_diag(uint32_t now) {
      push(N_DIAG, DIAG_ROW_HEALTH);
      title_id = T_DIAG;
      retitle(now);
@@ -4327,7 +4865,7 @@ index c7827c59..7f973bf5 100644
  }
  
  static menu_result_t pop(uint32_t now) {
-@@ -2592,19 +1352,12 @@ static menu_result_t pop(uint32_t now) {
+@@ -2592,19 +1355,12 @@ static menu_result_t pop(uint32_t now) {
      uint8_t from = cur()->node;
      if (is_editor(from) || is_preview(from)) me_cancel();   /* never leave an edit open (a no-op once saved) */
      if (from == N_PROFILES) pv_show(PV_LIVE);                /* P5e: out of Profiles, the live settings */
@@ -4348,7 +4886,7 @@ index c7827c59..7f973bf5 100644
      return MENU_NONE;
  }
  
-@@ -2630,8 +1383,7 @@ static void open_editor(uint8_t node, uint32_t now) {
+@@ -2630,8 +1386,7 @@ static void open_editor(uint8_t node, uint32_t now) {
      me_open(field_of(node));
      ft_have = false;
      push(node, 0);
@@ -4358,7 +4896,7 @@ index c7827c59..7f973bf5 100644
  }
  
  /* A 0-255 value as its percentage (fmt_value's rounding), and the value
-@@ -2674,72 +1426,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
+@@ -2674,72 +1429,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
      ms_retarget();
  }
  
@@ -4431,7 +4969,7 @@ index c7827c59..7f973bf5 100644
  
  static menu_result_t activate(uint32_t now) {
      frame_t *f = cur();
-@@ -2758,41 +1444,23 @@ static menu_result_t activate(uint32_t now) {
+@@ -2758,41 +1447,23 @@ static menu_result_t activate(uint32_t now) {
      if (is_choice(f->node)) {   /* commit the option under the cursor */
          uint8_t i = (uint8_t)(f->cursor - 1u);
          if (f->node == N_POWER) { env_power_set(i); model_power = i; }
@@ -4477,7 +5015,7 @@ index c7827c59..7f973bf5 100644
              return MENU_NONE;
          case N_SCREEN:
          case N_BRIGHT:
-@@ -2807,28 +1475,17 @@ static menu_result_t activate(uint32_t now) {
+@@ -2807,28 +1478,17 @@ static menu_result_t activate(uint32_t now) {
          case N_HELP:
          case N_LIGHT:
          case N_IND:
@@ -4510,7 +5048,7 @@ index c7827c59..7f973bf5 100644
              }
              return MENU_NONE;
          case N_BT0:
-@@ -2857,10 +1514,22 @@ static menu_result_t activate(uint32_t now) {
+@@ -2857,10 +1517,22 @@ static menu_result_t activate(uint32_t now) {
              (void)sync_model();
              f->cursor = (uint8_t)(1u + slot);
              push(N_PAIRING, slot);
@@ -4535,7 +5073,7 @@ index c7827c59..7f973bf5 100644
          case N_ABOUT:
              open_about(now);
              return MENU_NONE;
-@@ -2891,7 +1560,7 @@ static menu_result_t activate(uint32_t now) {
+@@ -2891,7 +1563,7 @@ static menu_result_t activate(uint32_t now) {
              pslot = val;
              pv_show(val);   /* P5e: at once, not after a rest: a click is deliberate */
              push(N_PSLOT, 1);
@@ -4544,7 +5082,7 @@ index c7827c59..7f973bf5 100644
              return MENU_NONE;
          }
          case N_PNEW: {   /* P5d: the live settings into the first free slot as Profile n, which becomes the active one */
-@@ -2943,7 +1612,7 @@ static menu_result_t activate(uint32_t now) {
+@@ -2943,23 +1615,23 @@ static menu_result_t activate(uint32_t now) {
          case N_PDELETE:   /* overwriting and deleting ask first (Decided 5) */
              if (node == N_PSAVE) pv_show(PV_LIVE);   /* P5e: Save's confirm shows what it would save */
              push(node, pslot);
@@ -4553,7 +5091,10 @@ index c7827c59..7f973bf5 100644
              return MENU_NONE;
          case N_EXIT:
              return MENU_CLOSE;
-@@ -2953,13 +1622,12 @@ static menu_result_t activate(uint32_t now) {
++        case N_GIF: return MENU_SHOW_GIF;
+         case N_HEALTH: return MENU_DIAG_HEALTH;
+         case N_RESET:
+         case N_BOOT:
          case N_DEFAULTS:
              confirm_page = 0;
              push(node, 0);
@@ -4569,7 +5110,7 @@ index c7827c59..7f973bf5 100644
              }
              return MENU_NONE;
      }
-@@ -2993,14 +1661,11 @@ static menu_result_t pconfirm_click(uint32_t now) {
+@@ -2993,14 +1665,11 @@ static menu_result_t pconfirm_click(uint32_t now) {
      pv_show(PV_LIVE);                /* P5e: its profile gone, the live settings */
      depth = (uint8_t)(depth - 2u);   /* the confirm and the slot's page */
      prof_list_fit(cur());            /* P5d: the deleted row's index, now the next row's */
@@ -4586,7 +5127,7 @@ index c7827c59..7f973bf5 100644
  static void rename_open(uint8_t slot, uint32_t now) {
      uint8_t rec[PROF_REC];
      memset(pg.name, 0, sizeof pg.name);
-@@ -3011,25 +1676,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
+@@ -3011,25 +1680,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
       * on theirs). */
      rn = (rn & RN_STATE) == RN_DRAIN ? RN_DRAIN : RN_WAIT;
      push(N_PRENAME, slot);
@@ -4613,7 +5154,7 @@ index c7827c59..7f973bf5 100644
  }
  /* Enter or the knob's click: the name written, its trailing spaces dropped
   * (an empty name: "Profile n" again); back to the slot's page. */
-@@ -3061,11 +1708,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3061,11 +1712,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      if (!depth) return MENU_NONE;
      /* Before navigation reads it (codex, P1a's code review: a choice opened
       * on the previous pass's saved value, and a click committed it); and the
@@ -4626,7 +5167,7 @@ index c7827c59..7f973bf5 100644
      pfs_flags   |= PFS_STALE;   /* P5b: a click may write a slot; the store is read afresh */
      /* P5e: the knob moved: the rest previews again. And an external change
       * menu_tick() hasn't taken yet (input runs first in a pass) while pv
-@@ -3080,10 +1725,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3080,10 +1729,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      uint8_t g0   = ms_tgen();
      frame_t *f = cur();
      if (turns) {
@@ -4637,7 +5178,7 @@ index c7827c59..7f973bf5 100644
          if (is_editor(f->node))
              edit_turn(turns, now);
          else if (is_list(f->node) || is_choice(f->node)) {
-@@ -3092,19 +1733,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3092,19 +1737,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
              if (c < 0) c += n;
              f->cursor = (uint8_t)c;
              f->top    = (uint8_t)(f->cursor / ROWS * ROWS);   /* lists page by a screen */
@@ -4662,7 +5203,7 @@ index c7827c59..7f973bf5 100644
                  ms_retarget();
              }
          }
-@@ -3142,7 +1779,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3142,7 +1783,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
                      flash(T_PBUSY, now);
                      return MENU_NONE;
                  }
@@ -4671,7 +5212,7 @@ index c7827c59..7f973bf5 100644
                  pfs_flags |= PFS_STALE;
                  confirm_page = 1;
                  flash(T_DEFAULTS_DONE, now);
-@@ -3169,21 +1806,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3169,21 +1810,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      return MENU_NONE;
  }
  
@@ -4696,7 +5237,7 @@ index c7827c59..7f973bf5 100644
      /* P1b: an external write is a new target (codex, round two); one that
       * cancelled the open edit also pops it, with "Cancelled". */
      uint8_t pend  = me_take_pending();
-@@ -3197,7 +1829,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3197,7 +1833,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
                   * ("cd", "da"), so it's invalidated too, first, whatever
                   * else came in the same pass (a refused Enter keeps the
                   * page: codex's verify). */
@@ -4705,7 +5246,7 @@ index c7827c59..7f973bf5 100644
                  moved = true;
              }
              if (k & RN_ENTER) (void)rename_commit(now);
-@@ -3263,52 +1895,16 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3263,52 +1899,16 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
          depth           = 1;
          stack[0].cursor = row_index(N_TOP, row);
          stack[0].top    = (uint8_t)(stack[0].cursor / ROWS * ROWS);
@@ -4760,7 +5301,7 @@ index c7827c59..7f973bf5 100644
      if (t != title_id) {
          title_id = t;
          moved    = true;
-@@ -3316,6 +1912,10 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3316,6 +1916,10 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
      if (moved) ms_retarget();
  }
  
@@ -4771,16 +5312,47 @@ index c7827c59..7f973bf5 100644
  void menu_bootloader_refused(uint32_t now) {
      if (!depth) return;
      flash(T_BOOT_BUSY, now);
-@@ -3344,3 +1944,4 @@ uint8_t menu_cursor(void) {
+@@ -3323,6 +1927,14 @@ void menu_bootloader_refused(uint32_t now) {
+     ms_retarget();
+ }
+ 
++/* Show GIF found nothing to show, or the memory being written. */
++void menu_gif_refused(bool none, uint32_t now) {
++    if (!depth) return;
++    flash(none ? T_NO_GIF : T_PBUSY, now);
++    retitle(now);
++    ms_retarget();
++}
++
+ uint8_t menu_screen_id(void) { return depth ? (uint8_t)(16u + cur()->node) : 0; }
+ uint8_t menu_cursor(void) {
+     if (!depth) return 0xFF;
+@@ -3344,3 +1956,4 @@ uint8_t menu_cursor(void) {
   * that would close the moment it did (codex). A close leaves pairing
   * running. */
  bool menu_long_wait(void) { return depth && (cur()->node == N_PAIRING || cur()->node == N_PRENAME); }   /* P5c: Rename too */
 +
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu.h b/keyboards/a_jazz/ak820pro/menu/menu.h
-index baaf2d17..9838cb91 100644
+index baaf2d17..8840367f 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu.h
 +++ b/keyboards/a_jazz/ak820pro/menu/menu.h
-@@ -87,26 +87,8 @@ void menu_rename_task(bool showing, uint32_t now);
+@@ -19,6 +19,7 @@ typedef enum {
+     MENU_DIAG_CAMERA,   /* retired 10-28 (the camera page): never returned; the number kept */
+     MENU_CLOSE,         /* Exit, or Back at the top */
+     MENU_BOOTLOADER,    /* the bootloader item: enter it, as Fn+Esc does */
++    MENU_SHOW_GIF,      /* the owner's: a GIF over the whole screen until the knob's click */
+ } menu_result_t;
+ 
+ void          menu_open(uint32_t now);                    /* the top level, row 0, a fresh layout */
+@@ -58,6 +59,7 @@ void          menu_probe_closed(void);
+ uint8_t       menu_screen_id(void);                       /* op 27 sub 5, byte 14: 16 + the node showing */
+ uint8_t       menu_cursor(void);                          /* byte 15: the cursor, a topic's top line, the confirm's page */
+ void          menu_bootloader_refused(uint32_t now);      /* env_bootloader() couldn't release the keys: "Try again" */
++void          menu_gif_refused(bool none, uint32_t now);  /* Show GIF: nothing saved, or the memory busy */
+ bool          menu_long_wait(void);                       /* P3: the Pairing page starting or advertising: the backstop */
+ /* 10-28, the Font setting (ENV_FONT_*): the one way to change the face: saves
+  * it, re-lays out an open menu, repaints the song text. */
+@@ -87,26 +89,8 @@ void menu_rename_task(bool showing, uint32_t now);
  #define MENU_KC_LSHIFT   0xE1u
  #define MENU_KC_RSHIFT   0xE5u
  
@@ -4808,7 +5380,7 @@ index baaf2d17..9838cb91 100644
 -#define MENU_HINT_FROM 4000u     /* the hints after 4 s idle: "Turn + Click Knob" 1 s, */
 -#define MENU_HINT_EVERY 6000u    /* then "Hold to Go Back" 1 s (JD, 10-24), every 6 s */
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_env.h b/keyboards/a_jazz/ak820pro/menu/menu_env.h
-index 633fa41d..20293940 100644
+index 633fa41d..b73977c3 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_env.h
 +++ b/keyboards/a_jazz/ak820pro/menu/menu_env.h
 @@ -26,6 +26,8 @@ void     env_power_set(uint8_t m);      /* power_set_mode() */
@@ -4820,8 +5392,23 @@ index 633fa41d..20293940 100644
  void     env_music_set(uint8_t m);      /* display_set_music_mode() + kb_eeconfig_set_music_mode(), as Fn+M */
  void     env_health_reset(void);        /* health_reset() + display_debug_refresh() */
  /* The Clock's examples (10-25): the RTC's time now (rtc_get_time()); false
+@@ -101,6 +103,14 @@ bool     env_effect_two_tone(uint8_t mode);         /* the mode uses speed as it
+  * rule: power_lights_cut()). */
+ bool     env_bootloader(void);   /* false: a key's release couldn't be sent over the radio: not entered */
+ bool     env_reserve(void);
++/* The owner's Show GIF (graphics/lcd_bus.c's player): shown, and the session
++ * ended with it; no slot filled; or the memory busy. Then the knob's: more
++ * than one slot filled, the next one either way, back to the dashboard. */
++enum { ENV_GIF_SHOWN = 0, ENV_GIF_NONE, ENV_GIF_BUSY };
++uint8_t  env_gif_show(void);
++bool     env_gif_many(void);
++void     env_gif_turn(int8_t dir);
++void     env_gif_stop(void);
+ /* P5a's settings profiles (profiles.c): the block's bytes from the EEPROM's
+  * RAM cache, and a write through wear_leveling_write() itself, for its
+  * status (QMK's EEPROM wrapper discards it). Never while env_recovering():
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_glue.c b/keyboards/a_jazz/ak820pro/menu/menu_glue.c
-index 247cbabd..52e880bd 100644
+index 247cbabd..9384a194 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_glue.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu_glue.c
 @@ -71,9 +71,12 @@ uint8_t env_power_mode(void) { return (uint8_t)power_mode(); }
@@ -4845,6 +5432,94 @@ index 247cbabd..52e880bd 100644
          case PSET_MUSIC: display_set_param_status(display_music_label(v)); break;
          case PSET_LCD: param_show_lcd_brightness(); break;
          case PSET_POWER: display_set_param_status(power_mode_name(v)); break;
+@@ -192,6 +196,12 @@ bool env_bootloader(void) {
+  * latched a few seconds after power arrives). */
+ bool env_reserve(void) { return battery_on_battery() && power_lights_cut(); }
+ 
++_Static_assert((int)ENV_GIF_SHOWN == (int)GIF_SHOWN && (int)ENV_GIF_NONE == (int)GIF_NONE && (int)ENV_GIF_BUSY == (int)GIF_BUSY, "menu_env.h's are lcd_bus.h's");
++uint8_t env_gif_show(void) { return (uint8_t)anim_show(true); }
++bool    env_gif_many(void) { return anim_many(); }
++void    env_gif_turn(int8_t dir) { anim_turn(dir); }
++void    env_gif_stop(void) { anim_stop(); }
++
+ /* P5a, the settings profiles (menu/profiles.c). The block is the EEPROM's top
+  * 218 B (P5d's eight slots), the settings' owner the byte below it (the
+  * 10-31 audit's review), and the dynamic keymap's macros end below that
+diff --git a/keyboards/a_jazz/ak820pro/menu/menu_ops.c b/keyboards/a_jazz/ak820pro/menu/menu_ops.c
+index dc7b9ff5..d415d37a 100644
+--- a/keyboards/a_jazz/ak820pro/menu/menu_ops.c
++++ b/keyboards/a_jazz/ak820pro/menu/menu_ops.c
+@@ -50,6 +50,15 @@ bool menu_enabled(void) {
+ }
+ 
+ bool menu_physical(mi_control_t c, bool pressed, bool fn, uint32_t now) {
++    /* Over a GIF the knob is the player's: a press, Fn or not, ends it, a turn
++     * shows the next one, or is the volume's as ever where there is only one.
++     * Captured as under PENDING, so the release goes nowhere either. */
++    if (pressed && po_owner() == PANEL_ANIM && (c == MI_KNOB || env_gif_many())) {
++        (void)mi_physical(c, true, fn, menu_enabled(), SESSION_PENDING, now);
++        if (c == MI_KNOB) env_gif_stop();
++        else              env_gif_turn(c == MI_CW ? 1 : -1);
++        return false;
++    }
+     switch (mi_physical(c, pressed, fn, menu_enabled(), po_session(), now)) {
+         case MI_FORWARD:  return true;
+         case MI_OPENER: {
+@@ -174,6 +183,11 @@ void menu_ops_task(uint32_t now) {
+                 case MENU_BOOTLOADER:   /* resets, and doesn't return, unless a release couldn't be sent */
+                     if (!env_bootloader()) menu_bootloader_refused(now);
+                     return;
++                case MENU_SHOW_GIF: {
++                    uint8_t r = env_gif_show();
++                    if (r != ENV_GIF_SHOWN) menu_gif_refused(r == ENV_GIF_NONE, now);
++                    return;
++                }
+                 case MENU_NONE:        break;
+             }
+         } else {
+diff --git a/keyboards/a_jazz/ak820pro/menu/panel_owner.c b/keyboards/a_jazz/ak820pro/menu/panel_owner.c
+index 2a89463e..a1ad9944 100644
+--- a/keyboards/a_jazz/ak820pro/menu/panel_owner.c
++++ b/keyboards/a_jazz/ak820pro/menu/panel_owner.c
+@@ -51,7 +51,7 @@ bool po_restoring(void) {
+ /* PENDING keeps the owner DASH, so the dashboard goes on painting under it. */
+ bool po_dash_paints(void) { return owner == PANEL_DASH && session != SESSION_OPEN && phase == RESTORE_DONE; }
+ bool po_owner_band_busy(void) { return owner != PANEL_DASH || session != SESSION_NONE || po_restoring(); }
+-bool po_panel_lit_for_owner(void) { return owner == PANEL_DEBUG || session == SESSION_OPEN; }
++bool po_panel_lit_for_owner(void) { return owner == PANEL_DEBUG || owner == PANEL_ANIM || session == SESSION_OPEN; }
+ bool po_anim_admissible(void) { return owner == PANEL_DASH && session == SESSION_NONE && phase == RESTORE_DONE; }
+ bool po_restored(uint16_t g) { return owner == PANEL_DASH && g == gen && phase == RESTORE_DONE; }
+ bool po_visible(void) { return session == SESSION_OPEN; }
+@@ -186,6 +186,17 @@ uint16_t po_event(po_event_t ev, bool wake_held, uint32_t now) {
+             if (owner != PANEL_ANIM) return PO_ACT_REFUSED;
+             return (uint16_t)(PO_ACT_ANIM_STOP | set_owner(PANEL_DASH) | restore_start());
+ 
++        case PO_EV_GIF: {   /* do_close(), but the panel goes on to the GIF, and the restore waits for its end */
++            if (session != SESSION_OPEN || owner != PANEL_MENU) return PO_ACT_REFUSED;
++            menu_edit_rollback();
++            uint16_t a = (uint16_t)(PO_ACT_EDIT_CANCEL | PO_ACT_INPUT_CLEAR | PO_ACT_OVERLAYS_REPRIME | PO_ACT_ANIM_START);
++            a |= set_owner(PANEL_ANIM);
++            session          = SESSION_NONE;
++            to_diag          = false;
++            close_on_release = false;
++            return a;
++        }
++
+         case PO_EV_STARTUP:
+             return restore_request();
+ 
+diff --git a/keyboards/a_jazz/ak820pro/menu/panel_owner.h b/keyboards/a_jazz/ak820pro/menu/panel_owner.h
+index ab11bd6b..f59f7c6b 100644
+--- a/keyboards/a_jazz/ak820pro/menu/panel_owner.h
++++ b/keyboards/a_jazz/ak820pro/menu/panel_owner.h
+@@ -58,6 +58,7 @@ typedef enum {
+     PO_EV_ANIM_START,      /* the header already validated */
+     PO_EV_ANIM_STOP,
+     PO_EV_STARTUP,         /* the startup callback, or op 27 sub 7 */
++    PO_EV_GIF,             /* the menu's Show GIF: the session ends, the animation takes the panel */
+     PO_EV_WAKE_WHILE_OPEN, /* not expected: DSB_MENU blocks deep sleep */
+ } po_event_t;
+ 
 diff --git a/keyboards/a_jazz/ak820pro/menu/profiles.c b/keyboards/a_jazz/ak820pro/menu/profiles.c
 index e808df98..80c92585 100644
 --- a/keyboards/a_jazz/ak820pro/menu/profiles.c
@@ -4925,6 +5600,24 @@ index 39865ce1..9cc1ee37 100644
  };
  uint8_t prof_set_field(uint8_t field, uint8_t v);   /* PROF_OK, PROF_INVALID, PROF_BAD */
  /* 12-10, HC_PROFILES sub 11's operations (the settings window's P2): append only. */
+diff --git a/keyboards/a_jazz/ak820pro/power.c b/keyboards/a_jazz/ak820pro/power.c
+index c4776afb..12506175 100644
+--- a/keyboards/a_jazz/ak820pro/power.c
++++ b/keyboards/a_jazz/ak820pro/power.c
+@@ -376,8 +376,11 @@ void power_task(void) {
+      * "Charge now" is said again, in this pass, on the dashboard it returns
+      * to: its first post may have expired behind them, and the post's sleep
+      * hold must start before the next pass's sleep (Astra, 11-23, 11-24). */
+-    if (resv && display_panel_lit_for_owner() && last_input_activity_elapsed() >= RESERVE_SLEEP_MS) {
+-        if (display_owner_close()) reserve_owed = true;
++    /* A GIF has no timeout of its own: where the screen is lit only for it
++     * (Lights out), it ends at the same time. */
++    if ((resv || (mode == POWER_MODE_MINIMAL && display_gif_showing())) && display_panel_lit_for_owner() &&
++        last_input_activity_elapsed() >= RESERVE_SLEEP_MS) {
++        if (display_owner_close() && resv) reserve_owed = true;
+     }
+     if (resv && reserve_owed) {
+         reserve_owed      = false;
 diff --git a/keyboards/a_jazz/ak820pro/rules.mk b/keyboards/a_jazz/ak820pro/rules.mk
 index bbc19b9b..a3a99f3f 100644
 --- a/keyboards/a_jazz/ak820pro/rules.mk

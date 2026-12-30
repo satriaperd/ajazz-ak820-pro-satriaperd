@@ -4,6 +4,9 @@
  */
 import { KEYS } from './layout.ts';
 import type { Bytes } from './packets.ts';
+import {
+  crc32, FLASH, GIF_SLOTS, type Gif, gifHeader, headerAt, pictureAt, SECTOR, type StoredGif, STREAM_BYTES, streamInto,
+} from './screen-memory.ts';
 
 export const RAW_REPORT_SIZE = 32;
 
@@ -11,12 +14,16 @@ export const RAW_REPORT_SIZE = 32;
 export interface RawTransport {
   /** Sends one report and resolves to the first one `isReply` accepts, or null when time runs out. */
   exchange(report: Bytes, isReply: (reply: Uint8Array) => boolean, timeoutMs: number): Promise<Uint8Array | null>;
+  /** Sends one report without waiting for an answer. */
+  send(report: Bytes): Promise<void>;
+  /** Hears every report that comes in until the returned function is called. */
+  listen(hear: (report: Uint8Array) => void): () => void;
 }
 
 /** Another QMK firmware, or a Jackrabbit too old for these settings. */
 export class NotJackrabbit extends Error {}
 
-export type BoardProblem = 'silent' | 'busy' | 'refused' | 'changed' | 'full';
+export type BoardProblem = 'silent' | 'busy' | 'refused' | 'changed' | 'full' | 'damaged' | 'stopped';
 
 export class BoardError extends Error {
   readonly problem: BoardProblem;
@@ -52,7 +59,11 @@ export const EFFECTS = [1, 2, 4, 5, 6, 9, 10, 13, 11, 12] as const;
 
 const SET = 0x07;
 const CLOCK = 0x10;
-const FLASH = 0x11;
+/** Commands of the screen memory, and the status that means "ask again for the rest". */
+const [ERASE, WRITE_BEGIN, WRITE_DATA, WRITE_END, CRC, UNLOCK, CRC_NEXT, ERASE_BLOCK, GIF_INFO] = [2, 3, 4, 5, 6, 8, 9, 11, 12] as const;
+const MORE = 4;
+/** Asking again is the pause: an answer takes a few milliseconds, and browsers slow timers of hidden pages down. */
+const FLASH_TRIES = 1500;
 const HEALTH = 0x13;
 const PROFILES = 0x10;
 const GET_KEY = 0x04;
@@ -69,6 +80,7 @@ const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, 
 
 const u16 = (d: Uint8Array, at: number) => d[at]! | (d[at + 1]! << 8);
 const u32 = (d: Uint8Array, at: number) => (u16(d, at) | (u16(d, at + 2) << 16)) >>> 0;
+const u24 = (n: number) => [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
 const known = (value: number) => (value === 0xffff ? null : value);
 
 /* Profiles: a block of 218 bytes with a magic byte, the active slots and eight 27-byte records. */
@@ -544,6 +556,98 @@ export class Jackrabbit {
   async #key(layer: number): Promise<number> {
     const reply = await this.#need([GET_KEY, layer, CAPS_ROW, 0]);
     return (reply[4]! << 8) | reply[5]!;
+  }
+
+  /** What each slot holds, or null when the firmware has no GIFs. */
+  gifs(): Promise<(StoredGif | null)[] | null> {
+    return this.#exclusive(async () => {
+      for (let i = 0; i < FLASH_TRIES; i++) {
+        const reply = (await this.#ask([SET, FLASH, GIF_INFO])) ?? (await this.#ask([SET, FLASH, GIF_INFO]));
+        if (!reply) throw new BoardError('silent', 'GIFs');
+        if (reply[0] === UNHANDLED) return null;
+        if (reply[3] === 0) {
+          return Array.from({ length: GIF_SLOTS }, (_, slot) => {
+            const at = 8 + slot * 5;
+            return reply[at] ? { frames: reply[at], id: u32(reply, at + 1) } : null;
+          });
+        }
+      }
+      throw new BoardError('busy', 'GIFs');
+    });
+  }
+
+  /**
+   * Replaces what a slot holds; null empties it. The slot counts as empty from the first step until everything
+   * arrived and was checked, so an interrupted save never leaves a broken GIF behind.
+   */
+  saveGif(slot: number, gif: Gif | null, onProgress: (done: number, total: number) => void = () => {}, stop?: AbortSignal): Promise<number | null> {
+    if (!Number.isInteger(slot) || slot < 0 || slot >= GIF_SLOTS) return Promise.reject(new RangeError(`no slot ${slot}`));
+    const header = gif && gifHeader(gif);
+    return this.#exclusive(async () => {
+      // Also takes the keyboard back to its home screen if a GIF is playing.
+      await this.#flash([UNLOCK, 1], 'unlock');
+      try {
+        await this.#flash([ERASE, ...u24(headerAt(slot))], 'erase');
+        if (!gif || !header) return null;
+        for (const [i, picture] of gif.pictures.entries()) {
+          if (stop?.aborted) throw new BoardError('stopped', `at picture ${i}`);
+          await this.#fill(pictureAt(slot, i), picture, (part) => onProgress(i + part, gif.pictures.length));
+        }
+        if (stop?.aborted) throw new BoardError('stopped', 'before the end');
+        await this.#write(headerAt(slot), header.bytes);
+        if ((await this.#crc(headerAt(slot), header.bytes.length)) !== crc32(header.bytes)) throw new BoardError('damaged', 'header');
+        return header.id;
+      } finally {
+        await this.#flash([UNLOCK, 0], 'lock').catch(() => {});
+      }
+    });
+  }
+
+  /** One picture: erase, write, compare. A second try erases in the small steps every such chip knows. */
+  async #fill(address: number, picture: Bytes, onPart: (part: number) => void) {
+    const want = crc32(picture);
+    for (const big of [true, false]) {
+      if (big) await this.#flash([ERASE_BLOCK, ...u24(address)], 'erase');
+      else for (let at = 0; at < picture.length; at += SECTOR) await this.#flash([ERASE, ...u24(address + at)], 'erase');
+      await this.#write(address, picture, onPart);
+      if ((await this.#crc(address, picture.length)) === want) return;
+    }
+    throw new BoardError('damaged', `picture at ${address.toString(16)}`);
+  }
+
+  async #write(address: number, bytes: Uint8Array, onPart: (part: number) => void = () => {}) {
+    const whole = bytes.length - (bytes.length % STREAM_BYTES);
+    // A quarter at a time, so progress and a pulled cable show soon.
+    const step = Math.ceil(whole / STREAM_BYTES / 4) * STREAM_BYTES;
+    await this.#flash([WRITE_BEGIN, ...u24(address)], 'write');
+    let from = 0;
+    while (from < whole) {
+      const to = Math.min(whole, from + step);
+      const problem = await streamInto(this.#transport, bytes.subarray(from, to), (from / STREAM_BYTES) & 0xff);
+      if (problem) throw new BoardError(problem, 'pictures');
+      from = to;
+      onPart(from / bytes.length);
+    }
+    const rest = bytes.subarray(whole);
+    // Repeating a lost answer here could write the end twice; the comparison afterwards would notice.
+    if (rest.length) await this.#flash([WRITE_DATA, rest.length, ...rest], 'write');
+    await this.#flash([WRITE_END], 'write');
+  }
+
+  async #crc(address: number, length: number): Promise<number> {
+    let reply = await this.#flash([CRC, ...u24(address), ...u24(length)], 'compare');
+    while (reply[3] === MORE) reply = await this.#flash([CRC_NEXT], 'compare');
+    return ((reply[4]! << 24) | (reply[5]! << 16) | (reply[6]! << 8) | reply[7]!) >>> 0;
+  }
+
+  /** One screen memory command, repeated while the chip works on the last one. */
+  async #flash(command: number[], what: string): Promise<Uint8Array> {
+    for (let i = 0; i < FLASH_TRIES; i++) {
+      const reply = await this.#need([SET, FLASH, ...command]);
+      if (reply[3] === 0 || reply[3] === MORE) return reply;
+      if (reply[3] !== 1) throw new BoardError('refused', `${what}, status ${reply[3]}`);
+    }
+    throw new BoardError('busy', what);
   }
 
   async #untilFlashIdle(): Promise<Uint8Array> {

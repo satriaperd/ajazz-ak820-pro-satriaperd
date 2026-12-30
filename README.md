@@ -70,7 +70,7 @@ The menu adapts to the firmware in your keyboard. If you never changed it, you h
 | Key lighting | ✅ | ✅ |
 | Key functions | 🧪 | ✅ |
 | Knob functions | — | ✅ |
-| Images and GIFs on the screen | 🧪 | — |
+| Images and GIFs on the screen | 🧪 | ✅ This project's firmware only |
 | Macros | 🧪 | — |
 | Clock format, music display, screen brightness | — | ✅ |
 | Power mode, battery level and charging estimate | — | ✅ |
@@ -89,7 +89,7 @@ The menu adapts to the firmware in your keyboard. If you never changed it, you h
 
 - **It stays on your computer.** The app has no account and no tracking, and the version you start with `npm start` blocks connections to other servers.
 - **It can't replace your firmware.** The web app contains no command that erases or installs firmware.
-- **Nothing is sent by surprise.** Settings change only when you click. The one exception is automatic clock sync, which you turn on yourself.
+- **Nothing is sent by surprise.** With Jackrabbit or this project's firmware, your changes wait until you click **Save**, and **Cancel** throws them away. With the original firmware, each page has its own send button. The one exception is automatic clock sync, which you turn on yourself.
 - **Don't put passwords in macros.** They are stored unencrypted in your browser and in the keyboard.
 
 ## The custom firmware
@@ -103,6 +103,7 @@ This firmware is a modified version of **[Jackrabbit](https://github.com/jdlien/
 
 - A new home screen with a clock, an optional date, the connection, battery, Fn and Caps Lock
 - A redesigned settings menu, controlled with the knob
+- Up to three images or GIFs, shown full screen from the menu's **Show GIF**
 - Full song titles that scroll, over the cable or the 2.4G dongle
 - The battery level is remembered when the keyboard restarts, so the percentage can stay visible while charging
 - Caps Lock is a normal Caps Lock, and the Mac F keys work like the ones on an Apple keyboard

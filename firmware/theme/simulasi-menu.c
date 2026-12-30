@@ -86,12 +86,14 @@ static void back(void) { in(0, MI_LATCH_BACK); rest(); }
 static void open(uint8_t i) { row(i); click(); rest(); }
 static void home(void) { menu_open(now); last_in = now; settle(); }
 static void type(uint16_t kc) { typed = kc; assert(menu_key(0, 0, true, now)); tick(); }
-enum { LIGHT, SCREEN, CONN, POWER, INDIC, CLOCK, BATT, PROF, MUSIC, RESET, DIAG, EXIT };
+enum { GIF, LIGHT, SCREEN, CONN, POWER, INDIC, CLOCK, BATT, PROF, MUSIC, RESET, DIAG, EXIT };
 
 int main(int c, char **v) {
     assert(c == 4); const char *d = v[1]; const int steps = atoi(v[3]); ms_init(); memset(eep, 0xFF, sizeof eep); prof_switch(true);
-    home(); save(d, "01-atas-1"); pieces = 0; row(1); int step = pieces; pieces = 0; row(4); int page = pieces; row(5); save(d, "02-atas-2"); row(9); save(d, "03-atas-3"); row(11); save(d, "04-exit");
+    home(); save(d, "01-atas-1"); pieces = 0; row(1); int step = pieces; pieces = 0; row(4); int page = pieces; row(5); save(d, "02-atas-2"); row(9); save(d, "03-atas-3"); row(EXIT); save(d, "04-exit");
     in(0, MI_LATCH_CLICK); assert(last == MENU_CLOSE);
+    home(); row(GIF); in(0, MI_LATCH_CLICK); assert(last == MENU_SHOW_GIF); menu_gif_refused(true, now); settle(); save(d, "04b-belum-ada-gif"); rest();
+    in(0, MI_LATCH_CLICK); assert(last == MENU_SHOW_GIF); menu_gif_refused(false, now); settle(); save(d, "04c-gif-sibuk"); rest();
     printf("potongan gambar: pindah baris %d, ganti halaman %d\n", step, page);
     home(); open(LIGHT); row(0); save(d, "05-lighting-1"); row(4); save(d, "06-lighting-2");
     row(1); pieces = 0; click(); rest(); row(7); save(d, "07-effect"); back(); assert(rgb.mode == 9);
@@ -124,7 +126,7 @@ int main(int c, char **v) {
 
     // Masukan acak, perubahan dari luar, dan kiriman layar yang gagal: hasil akhirnya harus sama dengan gambar dari nol.
     static uint16_t got[128][128]; static bool seen[64]; int n = 0, opens = 0;
-    rng = (uint32_t)atoi(v[2]) * 2654435761u + 1; home(); int stops = 0;
+    rng = (uint32_t)atoi(v[2]) * 2654435761u + 1; home(); int stops = 0, gifs = 0;
     for (int i = 0; i < steps; i++) {
         fail_rate = rnd(4) ? 0 : 60;
         switch (rnd(24)) {
@@ -141,6 +143,7 @@ int main(int c, char **v) {
             default: in((int8_t)(rnd(9) - 4), MI_LATCH_NONE); break;
         }
         if (last == MENU_CLOSE) { menu_edit_rollback(); home(); last = MENU_NONE; opens++; }
+        if (last == MENU_SHOW_GIF) { if (rnd(2)) menu_gif_refused(rnd(2), now); else { menu_edit_rollback(); memset(fb, 0x33, sizeof fb); home(); } gifs++; }
         if (last == MENU_DIAG_HEALTH) { memset(fb, 0x55, sizeof fb); menu_return_from_diag(now); last = MENU_NONE; }
         last = MENU_NONE;
         uint8_t id = menu_screen_id(); assert(id >= 16 && id < 80); seen[id - 16] = true;
@@ -154,5 +157,5 @@ int main(int c, char **v) {
         if (memcmp(got, fb, sizeof fb)) { fprintf(stderr, "BEDA di langkah %d, layar %d\n", i, id - 16); save(d, "beda-harusnya"); memcpy(fb, got, sizeof fb); save(d, "beda-hasil"); return 1; }
     }
     for (int i = 0; i < 64; i++) stops += seen[i];
-    printf("%d langkah acak, %d perbandingan: sama. %d jenis layar dilewati, %d kali dibuka ulang, %d kali pairing\n", steps, n, stops, opens, pairs);
+    printf("%d langkah acak, %d perbandingan: sama. %d jenis layar dilewati, %d kali dibuka ulang, %d kali pairing, %d kali Show GIF\n", steps, n, stops, opens, pairs, gifs);
 }

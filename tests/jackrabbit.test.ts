@@ -52,9 +52,10 @@ test('a busy keyboard is asked again, a refusal is reported', async () => {
 });
 
 test('other firmware is refused before anything is changed', async () => {
-  const other = { exchange: async (r: Uint8Array) => { const reply = r.slice(); reply[0] = 0xff; return reply; } };
+  const deaf = { send: async () => {}, listen: () => () => {} };
+  const other = { ...deaf, exchange: async (r: Uint8Array) => { const reply = r.slice(); reply[0] = 0xff; return reply; } };
   await assert.rejects(Jackrabbit.open(other), NotJackrabbit);
-  await assert.rejects(Jackrabbit.open({ exchange: async () => null }), problem('silent'));
+  await assert.rejects(Jackrabbit.open({ ...deaf, exchange: async () => null }), problem('silent'));
 });
 
 test('profiles can be added, named, used, replaced and deleted', async () => {

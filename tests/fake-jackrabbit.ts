@@ -1,8 +1,96 @@
 import { crc8, type RawTransport } from '../src/protocol/jackrabbit.ts';
+import { crc32 } from '../src/protocol/screen-memory.ts';
 
 const hex = (text: string) => Uint8Array.from(text.match(/../g)!, (pair) => parseInt(pair, 16));
 /** Read from a real AK820 Pro with Jackrabbit 0.7.0 on 2026-12-29. */
 export const LIVE = hex('01bf01052433ffe63d0505040901' + '00'.repeat(12) + 'd1');
+
+/** The screen memory from where GIFs start, as a flash chip: writing only clears bits, erasing sets them. */
+export class FakeScreenMemory {
+  static readonly BASE = 0x540000;
+  static readonly END = 0xce0000;
+  /** The owner's firmware has GIFs; the released one doesn't. */
+  gifs = true;
+  unlocked = false;
+  /** Every how many reports the chip is busy or a report gets lost; 0 never. */
+  busyEvery = 0;
+  loseEvery = 0;
+  /** Bytes that stay wrong however often they are written. */
+  broken = -1;
+  /** Whether the chip knows the big erase. */
+  bigErase = true;
+  readonly bytes = new Uint8Array(FakeScreenMemory.END - FakeScreenMemory.BASE).fill(0xff);
+  readonly erased: number[] = [];
+  #at = 0;
+  #seq = 0;
+  #count = 0;
+  #open = false;
+
+  read(address: number, length: number) {
+    const from = address - FakeScreenMemory.BASE;
+    if (from < 0 || from + length > this.bytes.length) throw new Error(`outside the GIFs: ${address.toString(16)}`);
+    return this.bytes.subarray(from, from + length);
+  }
+  #program(data: Uint8Array) {
+    const to = this.read(this.#at, data.length);
+    data.forEach((byte, i) => (to[i] = to[i]! & byte));
+    if (this.broken >= this.#at && this.broken < this.#at + data.length) to[this.broken - this.#at] = to[this.broken - this.#at]! ^ 1;
+    this.#at += data.length;
+  }
+  /** Null when the report got lost. */
+  answer(r: Uint8Array): Uint8Array | null {
+    const u24 = (at: number) => (r[at]! << 16) | (r[at + 1]! << 8) | r[at + 2]!;
+    const status = (code: number) => { r[3] = code; return r; };
+    const n = ++this.#count;
+    if (this.loseEvery && n % this.loseEvery === 0) return null;
+    const busy = this.busyEvery > 0 && n % this.busyEvery === 0;
+    const cmd = r[2]!;
+    if (cmd === 0x0a) {
+      const data = r.slice(4);
+      const ok = this.#open && r[3] === this.#seq && !busy;
+      if (ok) { this.#program(data); this.#seq = (this.#seq + 1) & 0xff; }
+      r[4] = this.#seq;
+      return status(ok ? 0 : 1);
+    }
+    if (cmd === 0x01) { r.set([0, 0x85, 0x20, 0x18, 0, 0, 0xce], 3); return r; }
+    if (cmd === 0x0b || cmd === 0x0c) if (!this.gifs) { r[0] = 0xff; return r; }
+    if (busy) return status(1);
+    if (cmd === 0x08) { this.unlocked = r[3] === 1; return status(0); }
+    if (cmd === 0x02 || cmd === 0x0b) {
+      if (!this.unlocked) return status(2);
+      const size = cmd === 2 ? 0x1000 : 0x8000;
+      const at = u24(3) & ~(size - 1);
+      this.erased.push(at);
+      if (cmd === 2 || this.bigErase) this.read(at, size).fill(0xff);
+      return status(0);
+    }
+    if (cmd === 0x03) {
+      if (!this.unlocked || r[5]) return status(2);
+      [this.#at, this.#seq, this.#open] = [u24(3), 0, true];
+      return status(0);
+    }
+    if (cmd === 0x04) { this.#program(r.slice(4, 4 + r[3]!)); return status(0); }
+    if (cmd === 0x05) { this.#open = false; return status(0); }
+    if (cmd === 0x06) {
+      const sum = crc32(this.read(u24(3), u24(6)));
+      r.set([0, sum >>> 24, sum >>> 16, sum >>> 8, sum], 3);
+      return r;
+    }
+    if (cmd === 0x0c) {
+      r.fill(0, 3);
+      r.set([3, 81, 0xff], 4);
+      for (let slot = 0; slot < 3; slot++) {
+        const header = this.read(FakeScreenMemory.BASE + slot * 0x1000, 100);
+        const sum = crc32(header.subarray(0, 96));
+        const good = String.fromCharCode(...header.subarray(0, 4)) === 'AKG1' && [0, 8, 16, 24].every((s, i) => header[96 + i] === ((sum >>> s) & 255));
+        if (good) r.set([header[4]!, ...header.subarray(8, 12)], 8 + slot * 5);
+      }
+      return r;
+    }
+    r[0] = 0xff;
+    return r;
+  }
+}
 
 /** Answers like Jackrabbit 0.7.0, with its settings and profiles in memory. */
 export class FakeJackrabbit implements RawTransport {
@@ -25,6 +113,8 @@ export class FakeJackrabbit implements RawTransport {
   /** Turning the knob left and right, by layer, as the owner's firmware ships it. */
   readonly knob = [[0xaa, 0xa9], [0xaa, 0xa9], [0x06aa, 0x06a9], [0xaa, 0xa9]];
   readonly seen: number[][] = [];
+  readonly screen = new FakeScreenMemory();
+  readonly #ears = new Set<(report: Uint8Array) => void>();
 
   constructor() {
     this.setKey(0, 3, 0, 0x5221);
@@ -43,10 +133,19 @@ export class FakeJackrabbit implements RawTransport {
     this.seen.push([...report]);
     if (this.silent) return null;
     const reply = this.answer(report.slice());
-    return isReply(reply) ? reply : null;
+    return reply && isReply(reply) ? reply : null;
+  }
+  async send(report: Uint8Array): Promise<void> {
+    if (report.length !== 32) throw new Error('wrong size');
+    const reply = this.silent ? null : this.answer(report.slice());
+    queueMicrotask(() => { if (reply) for (const hear of this.#ears) hear(reply); });
+  }
+  listen(hear: (report: Uint8Array) => void): () => void {
+    this.#ears.add(hear);
+    return () => this.#ears.delete(hear);
   }
 
-  answer(r: Uint8Array): Uint8Array {
+  answer(r: Uint8Array): Uint8Array | null {
     const put = (at: number, ...bytes: number[]) => { r.set(bytes, at); return r; };
     const [layer, row, col] = [r[1]!, r[2]!, r[3]!];
     if (r[0] === 0x04) return put(4, this.key(layer, row, col) >> 8, this.key(layer, row, col) & 255);
@@ -56,7 +155,7 @@ export class FakeJackrabbit implements RawTransport {
     if (r[0] === 0x12) return put(4, ...this.keymap.subarray((r[1]! << 8) | r[2]!, ((r[1]! << 8) | r[2]!) + r[3]!));
     if (r[0] !== 0x07) return put(0, 0xff);
     if (r[1] === 0x10) return put(3, this.isBusy() ? 0xfe : 0);
-    if (r[1] === 0x11) return put(3, 0, 0x85, 0x20, 0x18, 0, 0, 0xce);
+    if (r[1] === 0x11) return this.screen.answer(r);
     if (r[1] !== 0x13) return put(0, 0xff);
     if (r[2] === 0x01) return put(24, 12, 0, 0, 0, 0xae, 0x02, 0);
     if (r[2] === 0x04) return put(8, 3, 0, 0, 0), put(28, this.presses & 255, this.presses >> 8);

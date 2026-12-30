@@ -155,6 +155,17 @@ export class RawHidTransport extends Devices implements RawTransport {
     if (report.length !== RAW_REPORT_SIZE) throw new RangeError(`Raw report is ${report.length} bytes`);
     return reportAfter(this.#raw, () => this.#raw.sendReport(0, report), isReply, timeoutMs);
   }
+
+  send(report: Bytes): Promise<void> {
+    if (report.length !== RAW_REPORT_SIZE) throw new RangeError(`Raw report is ${report.length} bytes`);
+    return this.#raw.sendReport(0, report);
+  }
+
+  listen(hear: (report: Uint8Array) => void): () => void {
+    const onReport = ({ data }: HIDInputReportEvent) => hear(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
+    this.#raw.addEventListener('inputreport', onReport);
+    return () => this.#raw.removeEventListener('inputreport', onReport);
+  }
 }
 
 export type Connection = WebHidTransport | RawHidTransport;

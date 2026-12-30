@@ -37,6 +37,7 @@ def icon(f, x, y, col):
     return out
 icons = {n: icon(*a) for n, a in ICONS.items()}
 box = Image.new("L", (12, 12)); d = ImageDraw.Draw(box); d.rectangle((1, 0, 10, 9), outline=255); [box.putpixel(p, 90) for p in ((1, 0), (10, 0), (1, 9), (10, 9))]
+icons["GIF"] = Image.open(A / "menu/show-gif.png").convert("RGBA").getchannel("A")   # sudah 12x12, bentuknya di transparansi
 icons["BOX_OFF"] = box                             # kotak kosong: bentuk yang sama tanpa isi
 chars = [chr(c) for c in range(32, 127)]; big = "0123456789%+"
 rw = [max(1, round(r10.getlength(c) / K)) for c in chars]

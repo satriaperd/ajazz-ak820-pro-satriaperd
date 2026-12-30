@@ -16,3 +16,14 @@ export function save(key: string, value: string): boolean {
     return false;
   }
 }
+
+/** Forgets every value whose key starts with `prefix`, except those in `keep`. */
+export function forget(prefix: string, keep: readonly string[]) {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix) && !keep.includes(key)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Nothing is stored then, so there is nothing to forget.
+  }
+}

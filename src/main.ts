@@ -1,8 +1,9 @@
-import type { App, Job, PageView } from './app.ts';
+import type { App, Draft, Job, PageView, Progress } from './app.ts';
 import { type DecodedFrame, decodeImage, type Fit, MAX_SOURCE_FRAMES, MediaError } from './media/decode.ts';
 import { planFrames, type PlannedFrame } from './media/timeline.ts';
 import { boardPages } from './pages/board.ts';
 import { Bindings } from './pages/bindings.ts';
+import { gifPage } from './pages/gif.ts';
 import { keysPage } from './pages/keys.ts';
 import { lightingPage } from './pages/lighting.ts';
 import { macrosPage } from './pages/macros.ts';
@@ -18,6 +19,7 @@ import { setButton } from './ui/button.ts';
 import { $, all, checked } from './ui/dom.ts';
 import { DEFAULT_LANG, isLang, type Lang, languages, type TextKey, translate, type Values } from './ui/i18n.ts';
 import { play, pop, shake } from './ui/motion.ts';
+import { spanText } from './ui/span.ts';
 import { SpecSheet } from './ui/spec.ts';
 import { load, save } from './ui/storage.ts';
 import { icon, type Notice, Toasts } from './ui/toast.ts';
@@ -46,6 +48,7 @@ const pages = {
   keys: { title: 'keysTitle', lead: 'keysLead', ready: true, only: 'stock' },
   macros: { title: 'navMacros', lead: 'macrosLead', ready: true, only: 'stock' },
   home: { title: 'homeTitle', lead: 'screenLead', ready: true, only: 'jackrabbit' },
+  gif: { title: 'gifTitle', lead: 'gifLead', ready: true, only: 'jackrabbit' },
   lights: { title: 'lightingTitle', lead: 'lightsLead', ready: true, only: 'jackrabbit' },
   remap: { title: 'keysTitle', lead: 'remapLead', ready: true, only: 'jackrabbit' },
   power: { title: 'powerTitle', lead: 'powerLead', ready: true, only: 'jackrabbit' },
@@ -71,10 +74,10 @@ const START = { stock: '#clock', jackrabbit: '#home' } as const satisfies Record
 /** Reported by other owners: about 40 ms per 4096-byte block, 8 blocks per frame. */
 const SECONDS_PER_FRAME = 0.33;
 const DONE_MS = 2200;
-const SLOW_MS: Record<Job, number> = { clock: 6000, upload: 5000, lighting: 8000, keys: 14000, board: 6000 };
+const SLOW_MS: Record<Job, number> = { clock: 6000, upload: 5000, lighting: 8000, keys: 14000, board: 6000, save: 6000 };
 
 const SLOW_TEXT = {
-  clock: 'warnSlowClock', upload: 'warnSlowUpload', lighting: 'warnSlowSave', keys: 'warnSlowSave', board: 'warnSlowSave',
+  clock: 'warnSlowClock', upload: 'warnSlowUpload', lighting: 'warnSlowSave', keys: 'warnSlowSave', board: 'warnSlowSave', save: 'warnSlowSave',
 } as const satisfies Record<Job, TextKey>;
 
 const savedLang = load('lang');
@@ -90,6 +93,8 @@ const state = {
   done: null as Job | null,
   percent: 0,
   secondsLeft: null as number | null,
+  /** The part of a save that takes long, while it runs. */
+  saving: null as Progress | null,
   lastSync: null as Date | null,
   lastUpload: null as string | null,
   file: null as File | null,
@@ -136,7 +141,7 @@ function render() {
   $('lighting-page').hidden = !link || page !== 'lighting';
   $('keys-page').hidden = !link || page !== 'keys';
   $('macros-page').hidden = !link || page !== 'macros';
-  for (const name of ['home', 'lights', 'remap', 'power', 'link', 'profiles', 'test', 'diagnostics'] as const) $(`${name}-page`).hidden = !link || page !== name;
+  for (const name of ['home', 'gif', 'lights', 'remap', 'power', 'link', 'profiles', 'test', 'diagnostics'] as const) $(`${name}-page`).hidden = !link || page !== name;
   $('later').hidden = ready;
   $('spec-open').hidden = link === null;
   if (link) spec.render();
@@ -146,6 +151,7 @@ function render() {
   $('status-text').textContent =
     job === 'clock' ? t('statusSyncing')
     : job === 'upload' ? t('statusUploading', { percent: state.percent })
+    : state.saving ? t('statusUploading', { percent: state.saving.percent })
     : job ? t('statusSaving')
     : link ? t('statusOn', { name: link.transport.name })
     : connecting ? t('statusConnecting')
@@ -210,9 +216,88 @@ function render() {
   bezel.classList.toggle('over', state.dragging);
 
   views[page]?.render();
+  renderSaveCard();
   drawClock();
   moveMarker();
 }
+
+/* The Save card: a keyboard with Jackrabbit gets changes only when the user says so. */
+
+const saveCard = $('save-card');
+const saveYes = $<HTMLButtonElement>('save-yes');
+const saveNo = $<HTMLButtonElement>('save-no');
+let stopSaving: AbortController | null = null;
+
+const waiting = () => drafts.flatMap((draft) => draft.waiting());
+
+function renderSaveCard() {
+  const names = waiting();
+  const { job, done, saving } = state;
+  const working = job === 'save';
+  const finished = done === 'save' && names.length === 0;
+  const show = Boolean(state.link?.board) && (names.length > 0 || working || finished);
+  if (show !== !saveCard.hidden) {
+    saveCard.hidden = !show;
+    document.body.classList.toggle('unsaved', show);
+    if (show) play(saveCard, [{ opacity: 0, transform: 'translateY(24px)' }, { opacity: 1, transform: 'none' }], 280);
+  }
+  if (!show) return;
+  $('save-title').textContent = t(finished ? 'okSaved' : saving ? 'savingWhat' : working ? 'savingAll' : 'unsaved', saving ? { what: saving.label } : {});
+  $('save-list').textContent = finished ? '' : saving
+    ? saving.secondsLeft === null ? t('progress', { percent: saving.percent }) : t('savingLeft', { percent: saving.percent, time: spanText(saving.secondsLeft, t) })
+    : names.join(', ');
+  const bar = $<HTMLProgressElement>('save-progress');
+  bar.hidden = !saving;
+  bar.value = saving?.percent ?? 0;
+  setButton(saveYes, t(working ? 'saving' : finished ? 'saved' : 'save'), working ? 'working' : finished ? 'done' : 'idle');
+  saveYes.disabled = job !== null || finished;
+  saveNo.textContent = t(working ? 'stop' : 'cancel');
+  saveNo.hidden = finished || (working && !saving);
+  saveNo.disabled = working ? stopSaving === null || stopSaving.signal.aborted : job !== null;
+}
+
+async function saveAll() {
+  let at: Draft | undefined;
+  await runBoard(
+    'save',
+    saveCard,
+    async (board) => {
+      const control = (stopSaving = new AbortController());
+      try {
+        for (at of drafts) {
+          if (at.waiting().length === 0) continue;
+          await at.save(board, (progress) => {
+            watchForSilence('save');
+            const same = state.saving?.percent === progress.percent && state.saving.label === progress.label;
+            state.saving = progress;
+            if (!same) render();
+          }, control.signal);
+          state.saving = null;
+          render();
+        }
+      } finally {
+        state.saving = null;
+        stopSaving = null;
+      }
+    },
+    (error) => {
+      if (error instanceof BoardError && error.problem === 'stopped') notify('warn', 'warnStopped');
+      else notify('bad', at?.problem(error) ?? 'errBoard', undefined, { key: 'retry', run: () => void saveAll() });
+    },
+  );
+}
+
+saveYes.addEventListener('click', () => void saveAll());
+saveNo.addEventListener('click', () => {
+  if (state.job === 'save') {
+    stopSaving?.abort();
+    render();
+    return;
+  }
+  for (const draft of drafts) draft.cancel();
+  notify('info', 'okCancelled');
+  render();
+});
 
 const syncedText = () => (state.lastSync ? t('lastSync', { time: clockText(state.lastSync) }) : '');
 
@@ -357,7 +442,7 @@ async function disconnect() {
   unlink();
   toasts.clear();
   await link.transport.close();
-  notify('info', 'okDisconnected', { name: link.transport.name });
+  notify('info', waiting().length ? 'okDisconnectedKept' : 'okDisconnected', { name: link.transport.name });
 }
 
 const deviceMenu = $('device-menu');
@@ -590,13 +675,19 @@ const app: App = {
   get done() { return state.done; },
   get board() { return state.link?.board ?? null; },
   get lastSync() { return syncedText(); },
+  get waiting() { return waiting().length > 0; },
   t, clock: (time) => time.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false }), notify, dismiss: (key) => toasts.close(key), render, run, runBoard, remember,
   syncClock: () => syncClock(), openSpec: () => spec.open(),
 };
 const bindings = new Bindings(app);
 const macros = macrosPage(app, bindings);
+const board = boardPages(app);
+const remap = remapPage(app);
+const gif = gifPage(app);
+/** Saved in this order: the quick ones first, so a long GIF doesn't hold them up. */
+const drafts: Draft[] = [board.draft, remap.draft, gif.draft];
 const views: Partial<Record<Page, PageView>> = {
-  ...boardPages(app), remap: remapPage(app), test: testPage(app),
+  ...board.views, remap: remap.view, gif: gif.view, test: testPage(app),
   lighting: lightingPage(app), keys: keysPage(app, bindings, macros.latest), macros,
 };
 
@@ -639,12 +730,14 @@ for (const el of all("input[name='fit']")) el.addEventListener('change', () => s
 const setDragging = (on: boolean) => {
   if (state.dragging === on) return;
   state.dragging = on;
+  document.body.classList.toggle('dragging', on);
   render();
 };
 // Handled on the whole page so a missed drop doesn't navigate away to the file.
 addEventListener('dragover', (event) => {
   event.preventDefault();
-  if (state.link?.keyboard && state.page !== 'image' && event.dataTransfer?.types.includes('Files')) location.hash = 'image';
+  const target = state.link?.board ? 'gif' : 'image';
+  if (state.link && state.page !== target && event.dataTransfer?.types.includes('Files')) location.hash = target;
   setDragging(true);
 });
 addEventListener('dragleave', (event) => {
@@ -664,8 +757,9 @@ addEventListener('drop', (event) => {
     notify('warn', 'warnConnectFirst');
     return;
   }
-  if (!state.link.keyboard) {
-    notify('warn', 'warnNoImages');
+  if (state.link.board) {
+    location.hash = 'gif';
+    gif.take([...files], event.target);
     return;
   }
   location.hash = 'image';
@@ -674,7 +768,7 @@ addEventListener('drop', (event) => {
   });
 });
 addEventListener('beforeunload', (event) => {
-  if (state.job) event.preventDefault();
+  if (state.job || waiting().length > 0) event.preventDefault();
 });
 
 // Last resort: nothing may fail without the user hearing about it.
@@ -687,7 +781,7 @@ if (isWebHidSupported()) {
     if (!state.link?.transport.uses(device)) return;
     unlink();
     toasts.clear();
-    notify('bad', 'errUnplugged');
+    notify('bad', waiting().length ? 'errUnpluggedKept' : 'errUnplugged');
   });
   // Each interface announces itself separately; give the others a moment to appear.
   let replug: ReturnType<typeof setTimeout> | undefined;
