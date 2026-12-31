@@ -129,7 +129,7 @@ function render() {
   const { title, ready } = pages[page];
   const busy = job !== null;
 
-  document.documentElement.lang = state.lang;
+  document.documentElement.lang = locale();
   document.title = `${t(title)} | ${t('appTitle')}`;
   for (const el of all('[data-t]')) el.textContent = t(el.dataset.t as TextKey);
   for (const el of all('[data-t-label]')) {

@@ -1,11 +1,18 @@
 import type { App, Draft, PageView } from '../app.ts';
 import {
-  type Battery, BoardError, type Field, type Health, isField, type Jackrabbit, type Link, type Profile, PROFILE_SLOTS, type Settings,
+  type Battery, BoardError, type Field, FIRST_EFFECTS, type Health, isField, type Jackrabbit, type Link, type Profile, PROFILE_SLOTS, type Settings,
 } from '../protocol/jackrabbit.ts';
+import {
+  type Coloring, COLORS_OF, DEFAULT_OPTIONS, type EffectOptions, GOES_ROUND, HAS_LEVEL, type LightOptions, MAX_STOPS, MIN_STOPS, REVERSIBLE, sameOptions,
+} from '../protocol/light-options.ts';
+import { KEYS } from '../protocol/layout.ts';
 import { setButton } from '../ui/button.ts';
-import { CHOICES, type ClockFormat, clockMode, clockParts, degrees, NO_SPEED, percent, shownAs, TWO_COLORS, USES_HUE } from '../ui/choices.ts';
+import { CHOICES, type ClockFormat, clockMode, clockParts, degrees, FIXED_COLORS, FOLLOWS_TYPING, NO_SPEED, percent, shownAs, TWO_COLORS, USES_HUE } from '../ui/choices.ts';
 import { $, all, check, checked } from '../ui/dom.ts';
 import { editSettings, inOrder, type SettingsDraft } from '../ui/draft.ts';
+import { blend, light, onScreen } from '../ui/board-effects.ts';
+import { MATRIX_AT } from '../ui/board-effects-tables.ts';
+import { BoardPreview } from '../ui/board-preview.ts';
 import { drawHome } from '../ui/home/draw.ts';
 import type { HomeScreen } from '../ui/home/layout.ts';
 import type { TextKey } from '../ui/i18n.ts';
@@ -18,6 +25,21 @@ const LOOK_MS = 2000;
 /** Hue and saturation of the ready-made colours. */
 const COLORS = [[18, 255], [0, 255], [36, 255], [85, 255], [120, 255], [160, 255], [195, 255], [230, 255], [0, 0]] as const;
 
+/** Its speed can be set since it can wear any colour. */
+const DIGITAL_RAIN = 20;
+
+const others = (leds: readonly number[]) => KEYS.flatMap((_, led) => (leds.includes(led) ? [] : [led]));
+/** The tabs of "Two colours": the keys that get the first colour. The user picks the last tab's. */
+const TABS = [
+  ['pickAlphas', () => others(DEFAULT_OPTIONS.second)],
+  ['pickWasd', () => named('W', 'A', 'S', 'D', '↑', '←', '↓', '→')],
+  ['pickNumbers', () => named(...'1234567890')],
+  ['pickRows', () => MATRIX_AT.flatMap((at, led) => (Math.floor(at / 15) % 2 ? [led] : []))],
+  ['pickCustom', (all: LightOptions) => all.own],
+] as const satisfies readonly (readonly [TextKey, (all: LightOptions) => readonly number[]])[];
+const CUSTOM = TABS.length - 1;
+const named = (...labels: string[]) => KEYS.flatMap((key, led) => (labels.includes(key.label) ? [led] : []));
+
 /** What the preview pretends is playing. */
 const SONG = { elapsed: '1:05/3:52', remaining: '-2:47' };
 
@@ -25,11 +47,9 @@ const LINK_TEXT = {
   idle: 'linkIdle', linking: 'linkLinking', pairing: 'linkPairing', linked: 'linkLinked', rejected: 'linkRejected',
 } as const satisfies Record<Link['state'], TextKey>;
 
-const css = (hue: number, saturation: number) => {
-  // QMK mixes towards white; CSS wants lightness.
-  const s = saturation / 255;
-  return `hsl(${Math.round((hue / 256) * 360)} 100% ${Math.round(100 - s * 50)}%)`;
-};
+/** The colour the keyboard's lights give, which leans more to yellow and white than the same numbers on a screen. */
+const css = (hue: number, saturation: number) => `rgb(${onScreen(light(hue, saturation)).join(' ')})`;
+const HUES = `linear-gradient(to right, ${Array.from({ length: 33 }, (_, i) => css(Math.min(255, i * 8), 255)).join()})`;
 
 /** The time as Jackrabbit's own home screen writes it. */
 function boardClock(mode: number, now: Date): string {
@@ -54,10 +74,19 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   let stored: Settings | null = null;
   let draft: SettingsDraft = {};
   const shown = (): Settings | null => stored && { ...stored, ...draft };
+  /** The same for single effects; null when the firmware has no such choices, undefined until it was asked. */
+  let options: LightOptions | null | undefined;
+  let optionsDraft: LightOptions | null = null;
+  const shownOptions = () => (options ? (optionsDraft ?? options) : null);
+  /** The gradient's colour that the sliders change. */
+  let stop = 0;
+  /** Which of the two colours they change. */
+  let side: 0 | 1 = 0;
   let profiles: Profile[] | null = null;
   let battery: Battery | null = null;
   let link: Link | null = null;
   let health: Health | null = null;
+  let effects: readonly number[] | null = null;
   let page: string | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let ticking: ReturnType<typeof setInterval> | undefined;
@@ -92,13 +121,37 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
       host.append(label);
     }
   }
+  /** The effects stand in one row; it follows the chosen one and fades where more is hidden. */
+  const strip = $('effect-strip');
+  const nudges = [$<HTMLButtonElement>('effect-back'), $<HTMLButtonElement>('effect-next')] as const;
+  let stripAt: number | null = null;
+  function edges() {
+    const left = strip.scrollLeft > 1;
+    const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
+    strip.classList.toggle('before', left);
+    strip.classList.toggle('after', right);
+    nudges[0].disabled = !left;
+    nudges[1].disabled = !right;
+  }
+  const glide = (left: number, calm = false) =>
+    strip.scrollTo({ left, behavior: calm || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  function centerEffect(calm: boolean) {
+    const chip = strip.querySelector<HTMLElement>('label:has(:checked)');
+    if (chip) glide(chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2, calm);
+    edges();
+  }
+  strip.addEventListener('scroll', edges, { passive: true });
+  nudges.forEach((button, i) => button.addEventListener('click', () => glide(strip.scrollLeft + (i ? 0.75 : -0.75) * strip.clientWidth)));
+  // Also runs when the page is opened: until then the row has no width.
+  new ResizeObserver(() => centerEffect(true)).observe(strip);
+
   const swatches = COLORS.map(([hue, saturation]) => {
     const el = document.createElement('button');
     el.type = 'button';
     el.className = 'swatch';
     el.style.setProperty('--c', css(hue, saturation));
     el.setAttribute('aria-label', css(hue, saturation));
-    el.addEventListener('click', () => edit({ hue, saturation }));
+    el.addEventListener('click', () => tint({ hue, saturation }));
     $('board-colors').append(el);
     return { el, hue, saturation };
   });
@@ -107,7 +160,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     isField(input.dataset.field!) ? [{ input, field: input.dataset.field as Field }] : []);
   const valueOf = (input: HTMLInputElement) => (input.type === 'checkbox' ? Number(input.checked) : Number(input.value));
   for (const { input, field } of inputs) {
-    input.addEventListener(input.type === 'range' ? 'input' : 'change', () => edit({ [field]: valueOf(input) }));
+    input.addEventListener(input.type === 'range' ? 'input' : 'change', () => (field === 'hue' || field === 'saturation' ? tint : edit)({ [field]: valueOf(input) }));
     // Whatever was just changed should be what the preview shows.
     if (field === 'music' || field === 'date') input.addEventListener('change', () => lookAt(field === 'music' ? 'song' : 'clock'));
   }
@@ -130,6 +183,91 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     const settings = shown();
     if (settings) edit({ speed: (Number(second.value) - settings.hue) & 255 });
   });
+
+  /* The picture of the keyboard */
+
+  const lit = new BoardPreview($('led-keys'), (led) => {
+    if (app.job || shownPair()?.tab !== CUSTOM) return false;
+    editOptions((all) => {
+      all.own = all.own.includes(led) ? all.own.filter((i) => i !== led) : [...all.own, led];
+      all.second = others(all.own);
+    });
+    return true;
+  });
+
+  /* Choices for single effects */
+
+  const optionsOf = (effect = shown()?.effect): EffectOptions | undefined => shownOptions()?.of[effect ?? 0];
+  /** The options while they hold the two colours that are shown. */
+  const shownPair = () => (shown()?.lights === 1 && shown()?.effect === TWO_COLORS ? shownOptions() : null);
+  function editOptions(change: (options: LightOptions) => void) {
+    const now = shownOptions();
+    if (!options || !now) return;
+    const next = structuredClone(now);
+    change(next);
+    optionsDraft = sameOptions(next, options) ? null : next;
+    app.render();
+  }
+  const editEffect = (change: (own: EffectOptions) => void) => {
+    const effect = shown()?.effect;
+    if (effect !== undefined && optionsOf(effect)) editOptions((all) => change(all.of[effect]!));
+  };
+  /** The palette and the sliders colour the whole effect, one of its two colours, or one of its gradient. */
+  function tint(values: Partial<Record<'hue' | 'saturation', number>>) {
+    if (shownPair()) {
+      return editOptions(({ pairs, tab }) => {
+        const [hue, saturation] = pairs[tab]![side];
+        pairs[tab]![side] = [values.hue ?? hue, values.saturation ?? saturation];
+      });
+    }
+    const settings = shown();
+    // In older firmware the second colour is a distance from the first. It should stay when the first one moves.
+    if (settings?.effect === TWO_COLORS && values.hue !== undefined) return edit({ ...values, speed: (settings.hue + settings.speed - values.hue) & 255 });
+    if (optionsOf()?.colors !== 'gradient') return edit(values);
+    editEffect(({ stops }) => {
+      const [hue, saturation] = stops[stop]!;
+      stops[stop] = [values.hue ?? hue, values.saturation ?? saturation];
+    });
+  }
+  for (const input of all<HTMLInputElement>("input[name='fx-colors']")) input.addEventListener('change', () => editEffect((own) => (own.colors = input.value as Coloring)));
+  const reverse = $<HTMLInputElement>('reverse');
+  reverse.addEventListener('change', () => editEffect((own) => (own.reverse = reverse.checked)));
+  const ownLight = $<HTMLInputElement>('effect-light');
+  ownLight.addEventListener('input', () => editEffect((own) => (own.level = Number(ownLight.value))));
+  $('gradient-add').addEventListener('click', () => editEffect(({ stops }) => {
+    // The new one stands after the chosen one, in a colour of the palette the gradient doesn't have yet.
+    const [hue, saturation] = COLORS.find(([h]) => !stops.some((s) => s[0] === h)) ?? COLORS[0];
+    stops.splice(++stop, 0, [hue, saturation]);
+  }));
+  $('gradient-remove').addEventListener('click', () => editEffect(({ stops }) => {
+    stops.splice(stop, 1);
+    stop = Math.max(0, stop - 1);
+  }));
+  const stopButtons = Array.from({ length: MAX_STOPS }, (_, i) => {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'swatch';
+    el.addEventListener('click', () => { stop = i; app.render(); });
+    $('gradient-stops').append(el);
+    return el;
+  });
+  TABS.forEach(([key, keysOf], i) => {
+    const [label, input, text] = [document.createElement('label'), document.createElement('input'), document.createElement('span')];
+    input.type = 'radio';
+    input.name = 'fx-tab';
+    input.value = String(i);
+    text.dataset.t = key;
+    input.addEventListener('change', () => editOptions((all) => {
+      all.tab = i;
+      all.second = others(keysOf(all));
+    }));
+    label.append(input, text);
+    $('fx-tabs').append(label);
+  });
+  const sides = [$('fx-first'), $('fx-second')] as const;
+  sides.forEach((el, i) => el.addEventListener('click', () => { side = i as 0 | 1; app.render(); }));
+  $('fx-swap').addEventListener('click', () => editOptions(({ pairs, tab }) => pairs[tab]!.reverse()));
+  for (const row of ['hue-row', 'second-row']) $(row).style.setProperty('--hues', HUES);
 
   /* The preview of the home screen */
 
@@ -186,7 +324,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   }
 
   const unsaved: Draft = {
-    waiting: () => [...new Set(inOrder(draft).map(([field]) => PAGE_OF(field)))].map((key) => app.t(key)),
+    waiting: () => [...new Set([...inOrder(draft).map(([field]) => PAGE_OF(field)), ...(optionsDraft ? ['navLighting' as const] : [])])].map((key) => app.t(key)),
     async save(board) {
       changes++;
       for (const [field, value] of inOrder(draft)) {
@@ -194,10 +332,14 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
         if (stored) stored = { ...stored, [field]: value };
         delete draft[field];
       }
+      if (optionsDraft) {
+        await board.saveLightOptions(optionsDraft);
+        [options, optionsDraft] = [optionsDraft, null];
+      }
       changes++;
     },
     problem: reason,
-    cancel: () => { draft = {}; },
+    cancel: () => { draft = {}; optionsDraft = null; },
   };
 
   /** Reads what the open page shows. Quiet by default: the next look tries again. */
@@ -218,10 +360,14 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
       const cell = open === 'power' || open === 'home' ? await board.battery() : battery;
       const wire = open === 'link' ? await board.link() : link;
       const counters = open === 'diagnostics' ? await board.health() : health;
+      const known = open === 'lights' ? (effects ?? (await board.effects())) : effects;
+      const chosen = open === 'lights' && options === undefined ? await board.lightOptions() : options;
       if (app.board === board && before === changes) {
+        options = chosen;
+        if (optionsDraft && options !== undefined && (!options || sameOptions(optionsDraft, options))) optionsDraft = null;
         stored = fresh;
         draft = editSettings(draft, {}, stored);
-        [profiles, battery, link, health] = [list, cell, wire, counters];
+        [profiles, battery, link, health, effects] = [list, cell, wire, counters, known];
         app.dismiss('errBoardRead');
         app.render();
       }
@@ -238,9 +384,11 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     clearInterval(ticking);
     if (owner !== app.board) {
       owner = app.board;
-      stored = profiles = battery = link = health = null;
+      stored = profiles = battery = link = health = effects = null;
+      options = undefined;
     }
     page = visible && app.board ? name : null;
+    lit.show(page === 'lights');
     if (!page) return;
     void look(true);
     timer = setInterval(() => document.hidden || void look(), LOOK_MS);
@@ -305,7 +453,13 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     const now = asking;
     if (!now) return;
     if (now === 'health') return void clearHealth();
-    if (now === 'reset') return void work((board) => board.resetSettings(), 'okReset');
+    if (now === 'reset') return void work(async (board) => {
+      await board.resetSettings();
+      // They are the lights' settings too, though the keyboard keeps them elsewhere.
+      const now = await board.lightOptions();
+      if (now && !sameOptions(now, DEFAULT_OPTIONS)) await board.saveLightOptions(DEFAULT_OPTIONS);
+      options = now && DEFAULT_OPTIONS;
+    }, 'okReset');
     const { profile, what } = now;
     const name = nameOf(profile);
     if (what === 'rename') {
@@ -390,24 +544,82 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   function renderLights({ lights, effect, hue, saturation, brightness, speed }: Settings) {
     const on = lights === 1;
     const two = effect === TWO_COLORS;
-    const ownHue = USES_HUE.has(effect);
+    const chosen = shownOptions();
+    const own = chosen?.of[effect];
+    const mixed = own?.colors === 'gradient';
+    const ownHue = own ? own.colors !== 'rainbow' : USES_HUE.has(effect);
+    const fixed = !chosen && FIXED_COLORS.has(effect);
+    const pair = on && two && chosen ? chosen.pairs[chosen.tab]! : null;
     for (const el of all('[data-lit]')) el.hidden = !on;
     $('board-dark').hidden = on;
     $('hue-row').hidden = $('board-colors').hidden = !ownHue;
-    $('second-row').hidden = !two;
-    $('board-speed').hidden = two || NO_SPEED.has(effect);
-    $('color-hint').textContent = app.t(ownHue ? (two ? 'colorTwo' : 'colorAny') : 'colorOwn');
+    $('second-row').hidden = !two || !!chosen;
+    $('board-speed').hidden = two || (NO_SPEED.has(effect) && !(chosen && effect === DIGITAL_RAIN));
+    $('saturation-row').hidden = fixed;
+    $('color-hint').textContent = app.t(two ? (!chosen ? 'colorTwo' : chosen.tab === CUSTOM ? 'pickCustomHint' : 'pickHint') : mixed ? 'colorGradient' : ownHue ? 'colorAny' : fixed ? 'colorFixed' : 'colorOwn');
+    $('led-caption').textContent = app.t(!on ? 'lightsOffHint' : lit.still ? 'ledStill' : FOLLOWS_TYPING.has(effect) ? 'ledTyping' : 'ledLive');
+    $('led-note').hidden = !on;
+    lit.set(on ? { effect, hue, saturation, brightness, speed, ...(chosen && { options: chosen }) } : null);
+    // Marked are the keys whose colour the sliders change.
+    lit.mark(pair && (side ? chosen!.second : others(chosen!.second)));
+
+    $('fx-colors').hidden = !own;
+    $('gradient').hidden = !mixed;
+    $('fx-keys').hidden = !two || !chosen;
+    $('fx-reverse').hidden = !own || !REVERSIBLE.has(effect);
+    $('fx-level').hidden = !own || effect !== HAS_LEVEL;
+    $('fx-shared').hidden = !own && !(two && chosen);
+    if (pair) {
+      check('fx-tab', String(chosen!.tab));
+      sides.forEach((el, i) => {
+        el.style.setProperty('--c', css(...pair[i]!));
+        el.setAttribute('aria-pressed', String(i === side));
+      });
+    }
+    if (own) {
+      check('fx-colors', own.colors);
+      for (const input of all<HTMLInputElement>("input[name='fx-colors']")) input.closest('label')!.hidden = !COLORS_OF.get(effect)!.includes(input.value as Coloring);
+      reverse.checked = own.reverse;
+      ownLight.value = String(own.level);
+      $('effect-light-value').textContent = `${percent(own.level, 255)}%`;
+      renderGradient(own, GOES_ROUND.has(effect));
+    }
+
     const other = (hue + speed) & 255;
     second.value = String(other);
     $('second-value').textContent = `+${degrees(speed)}°`;
-    for (const s of swatches) {
-      s.el.setAttribute('aria-pressed', String(s.saturation === saturation && (s.hue === hue || saturation === 0)));
+    const [h, s] = sliders(hue, saturation);
+    for (const swatch of swatches) {
+      swatch.el.setAttribute('aria-pressed', String(swatch.saturation === s && (swatch.hue === h || s === 0)));
     }
     const now = $('board-now');
-    now.hidden = !ownHue;
-    now.style.setProperty('--c', css(hue, saturation));
-    now.style.setProperty('--c2', css(two ? other : hue, saturation));
+    now.hidden = !ownHue || mixed;
+    now.style.setProperty('--c', pair ? css(...pair[0]) : css(hue, saturation));
+    now.style.setProperty('--c2', pair ? css(...pair[1]) : css(two ? other : hue, saturation));
     now.style.setProperty('--level', String(0.25 + (brightness / 255) * 0.75));
+  }
+
+  /** What the hue and saturation sliders stand for now. */
+  function sliders(hue: number, saturation: number): readonly [hue: number, saturation: number] {
+    const [two, own] = [shownPair(), optionsOf()];
+    if (two) return two.pairs[two.tab]![side];
+    if (own?.colors !== 'gradient') return [hue, saturation];
+    stop = Math.min(stop, own.stops.length - 1);
+    return own.stops[stop]!;
+  }
+
+  function renderGradient({ stops }: EffectOptions, round: boolean) {
+    const colors = Array.from({ length: 33 }, (_, i) => `rgb(${onScreen(blend(stops, round, Math.min(255, i * 8))).join(' ')})`);
+    $('gradient-bar').style.background = `linear-gradient(to right, ${colors.join()})`;
+    stopButtons.forEach((el, i) => {
+      el.hidden = i >= stops.length;
+      if (el.hidden) return;
+      el.style.setProperty('--c', css(...stops[i]!));
+      el.setAttribute('aria-pressed', String(i === stop));
+      el.setAttribute('aria-label', app.t('gradientStop', { number: i + 1 }));
+    });
+    $<HTMLButtonElement>('gradient-add').hidden = stops.length >= MAX_STOPS;
+    $<HTMLButtonElement>('gradient-remove').hidden = stops.length <= MIN_STOPS;
   }
 
   function renderHealth() {
@@ -437,25 +649,33 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     if (settings) {
       // Only our own firmware has the date as a switch; it also has one font and fewer ways to show things.
       const own = settings.date >= 0;
+      const [hue, saturation] = sliders(settings.hue, settings.saturation);
+      const seen: Settings = { ...settings, hue, saturation };
       for (const { input, field } of inputs) {
-        const value = shownAs(field, settings[field], own);
+        const value = shownAs(field, seen[field], own);
         if (input.type === 'checkbox') input.checked = value === 1;
         else if (input.type === 'radio') {
           input.checked = Number(input.value) === value;
-          input.closest('label')!.hidden = shownAs(field, Number(input.value), own) !== Number(input.value);
+          input.closest('label')!.hidden = field === 'effect'
+            ? !(effects ?? FIRST_EFFECTS).includes(Number(input.value))
+            : shownAs(field, Number(input.value), own) !== Number(input.value);
         }
         else if (Number(input.value) !== value) input.value = String(value);
       }
       for (const out of all<HTMLOutputElement>('output[data-of]')) {
         const field = out.dataset.of as Field;
         const top = field === 'screen' || field === 'locks' || field === 'charging' ? 100 : 255;
-        out.textContent = field === 'hue' ? `${degrees(settings.hue)}°` : `${percent(settings[field], top)}%`;
+        out.textContent = field === 'hue' ? `${degrees(hue)}°` : `${percent(seen[field], top)}%`;
       }
       $('board-date').hidden = !own;
       $('format-date').hidden = own;
       $('board-font').hidden = own;
       renderClock(settings.clock, own);
       renderLights(settings);
+      if (settings.effect !== stripAt) {
+        centerEffect(stripAt === null);
+        stripAt = settings.effect;
+      } else edges();
     }
     $('board-battery').textContent = battery ? batteryText(battery, app.t) : app.t('readingBoard');
     const charge = battery && chargeOf(battery);

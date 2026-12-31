@@ -1,16 +1,17 @@
 diff --git a/keyboards/a_jazz/ak820pro/ak820pro.c b/keyboards/a_jazz/ak820pro/ak820pro.c
-index 827b9106..16eeda1c 100644
+index 827b9106..5ef481eb 100644
 --- a/keyboards/a_jazz/ak820pro/ak820pro.c
 +++ b/keyboards/a_jazz/ak820pro/ak820pro.c
-@@ -23,6 +23,7 @@
+@@ -23,6 +23,8 @@
  #include "bt_ui.h"
  #include "kb_eeconfig.h"
  #include "consumer_mod.h"
 +#include "macro.h"
++#include "rgb_options.h"
  #include "param_overlay.h"
  #include "indicators.h"
  #include "battery.h"
-@@ -393,6 +394,7 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+@@ -393,6 +395,7 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
  #ifdef USB_WAKEUP_ON_KEYPRESS
      if (record->event.pressed) usb_wakeup_try();   // typing should wake a sleeping host
  #endif
@@ -18,7 +19,7 @@ index 827b9106..16eeda1c 100644
      // Let the keymap handle/override keycodes first (e.g. Mac media keys).
      if (!process_record_user(keycode, record)) {
          return false;
-@@ -415,7 +417,11 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+@@ -415,7 +418,11 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
              /* Out of an animation always; into one only from the dashboard with
               * no session and no restore running -- anim_toggle() asks the panel
               * owner (C1), so not from the Fn+D page or the menu. */
@@ -31,7 +32,7 @@ index 827b9106..16eeda1c 100644
              return false;
          case SCR_UP:
          case SCR_DN:
-@@ -536,6 +542,12 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+@@ -536,6 +543,12 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
                  wait_ms(1500);
              }
              return true;
@@ -44,15 +45,27 @@ index 827b9106..16eeda1c 100644
          case KC_MEDIA_PLAY_PAUSE:
              /* Guess the new state so the icon flips instantly instead of after
               * the host's next poll. Returns TRUE: the keypress must still reach
-@@ -642,6 +654,7 @@ void housekeeping_task_kb(void) {
+@@ -550,8 +563,8 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+         // VIA-assignable RGB-matrix controls (see ak820pro.h). One step per press,
+         // each a writer (P1b, C6): an open RGB edit rolls back first.
+         case RGBM_TOG:  if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_matrix_toggle(); }         return false;
+-        case RGBM_MOD:  if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_matrix_step(); }           return false;
+-        case RGBM_RMOD: if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_matrix_step_reverse(); }   return false;
++        case RGBM_MOD:  if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_effect_step(false); }           return false;
++        case RGBM_RMOD: if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_effect_step(true); }   return false;
+         case RGBM_HUI:  if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_matrix_increase_hue(); }   return false;
+         case RGBM_HUD:  if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_matrix_decrease_hue(); }   return false;
+         case RGBM_SAI:  if (record->event.pressed) { menu_edit_external(ME_DOM_RGB); rgb_matrix_increase_sat(); }   return false;
+@@ -642,6 +655,8 @@ void housekeeping_task_kb(void) {
      /* The menu's input, timers and op 27, every pass and before the pump,
       * independent of the gated display housekeeping (CONFIG-MENU-BUILD-PLAN C2). */
      menu_task();
 +    macro_task();   /* the owner's macros, a step a pass */
++    rgb_options_task();   /* the owner's choices for single effects, once */
      /* One queued glyph per iteration, arming a DMA and returning -- EXCEPT that
       * it also drives the Fn+D page's banded clears and the staged restore, and
       * lcd_clear_rect() ends in lcd_blit_wait(): bounded (a 128x16 band is
-@@ -650,12 +663,20 @@ void housekeeping_task_kb(void) {
+@@ -650,12 +665,20 @@ void housekeeping_task_kb(void) {
       * which is why display_housekeeping_task() may gate on that flag: keep this
       * call OUT of that function (see the gate's comment in display.c). */
      WDT_CALL(WDT_SITE_DISPLAY_PUMP, ACCT(ACCT_PUMP, display_blit_pump()));
@@ -74,7 +87,7 @@ index 827b9106..16eeda1c 100644
      if (timer_elapsed32(last_t) >= 100) {
          last_t = timer_read32();
  #ifdef LOOPGAP_INSTRUMENT
-@@ -678,8 +699,11 @@ void housekeeping_task_kb(void) {
+@@ -678,8 +701,11 @@ void housekeeping_task_kb(void) {
          key_stat_task();       // dropped-keystroke localisation; see key_press_count
  #endif
  
@@ -227,6 +240,32 @@ index b014fe32..7d312532 100644
      }
      if (in[1] == 0x13) {                       /* health: the pure reads */
          switch (in[2]) {
+diff --git a/keyboards/a_jazz/ak820pro/config.h b/keyboards/a_jazz/ak820pro/config.h
+index 9195f81e..8d00b1ca 100644
+--- a/keyboards/a_jazz/ak820pro/config.h
++++ b/keyboards/a_jazz/ak820pro/config.h
+@@ -135,9 +135,8 @@
+ #define RGB_MATRIX_VAL_STEP 2    /* 128 values -- the dim end is where this board lives */
+ #define RGB_MATRIX_SPD_STEP 4    /* 64 values -- 1.6% per press.
+                                   * Fine because hold-to-repeat covers the
+-                                  * distance, and because speed is the SECOND
+-                                  * HUE in ALPHAS_MODS (5.6 deg per press) and
+-                                  * the drop density in RAINFALL. Free only
++                                  * distance, and because speed is the
++                                  * drop density in RAINFALL. Free only
+                                   * because SN32F2XX_RGB_PWM_FREQ pins the PWM
+                                   * clock -- before that this would have HALVED
+                                   * the LED field rate. */
+@@ -363,6 +362,9 @@
+ /* The global value is the flush's on this board (D9, rowisr.c), so the heatmap
+  * renders its heat alone. */
+ #define RGB_MATRIX_TYPING_HEATMAP_VAL 255
++/* The same for every effect that runs through QMK's runners, and Digital Rain:
++ * the stock-like effects added for the owner (rgb_effects.c). */
++#define RGB_MATRIX_EFFECT_HSV ((hsv_t){rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s, 255})
+ 
+ /* Measured ILRC divider for THIS unit, seeding the RTC so it does not have to
+  * climb from the LLD's nominal 32000 on every boot (the trimmed value is not
 diff --git a/keyboards/a_jazz/ak820pro/graphics/display.c b/keyboards/a_jazz/ak820pro/graphics/display.c
 index 93ff13c1..4af9b1b2 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/display.c
@@ -1647,18 +1686,20 @@ index 00000000..687ca5be
 +bool theme_pending(void);
 +bool theme_step(void);               /* one cell or one clear band; false: the bus is busy */
 diff --git a/keyboards/a_jazz/ak820pro/hid_protocol.c b/keyboards/a_jazz/ak820pro/hid_protocol.c
-index 4d7c46c1..ac9bcfb9 100644
+index 4d7c46c1..ecd4cae4 100644
 --- a/keyboards/a_jazz/ak820pro/hid_protocol.c
 +++ b/keyboards/a_jazz/ak820pro/hid_protocol.c
-@@ -29,6 +29,7 @@
+@@ -29,6 +29,9 @@
  #include "rgb/rowisr.h"     /* scan-only, in sub 3's reply */
  #include "rgb/rowisr_diag.h"          /* HC_DEVHOOK op 28: the row ISR rewrite's bench diagnostics */
  #include "menu/menu_glue.h"           /* HC_DEVHOOK op 27 */
 +#include "macro.h"
++#include "rgb_effects.h"
++#include "rgb_options.h"
  
  // Apply a 7-byte time payload to the RTC:
  //   [0]=year-2000 [1]=month [2]=day [3]=weekday [4]=hour [5]=min [6]=sec
-@@ -203,6 +204,14 @@ enum {
+@@ -203,6 +206,16 @@ enum {
      FC_STATUS       = 0x07,  // -> busy[1]
      FC_UNLOCK       = 0x08,  // on[1]  (animation slots)
      FC_CRC_NEXT     = 0x09,  // continue a running CRC -> crc[4] when done
@@ -1670,10 +1711,12 @@ index 4d7c46c1..ac9bcfb9 100644
 +    FC_PROGRESS     = 0x0D,  // percent[1], slot[1]: what the screen says of the upload
 +    FC_MACRO_INFO   = 0x0E,  // -> macro_info()'s 10 bytes
 +    FC_MACRO_READ   = 0x0F,  // offset[2] -> 28 bytes of the bank in use
++    FC_EFFECTS      = 0x10,  // -> count[1], then the stable id of each effect in the menu's order (rgb_effects.c)
++    FC_LIGHTS       = 0x11,  // offset[1] -> 28 bytes of the effects' options in use (rgb_options.h)
      // status codes returned in data[3]
      FS_OK           = 0x00,
      FS_BUSY         = 0x01,  // chip busy -- resend this packet
-@@ -221,9 +230,9 @@ enum {
+@@ -221,9 +234,9 @@ enum {
  // thread switch, ~0.04-0.2 ms at this ISR load, so 1024 bytes were 40-200 ms
  // of main loop (the 10-31 audit, F-001; the "~0.3 ms" this said was the
  // bare-metal SPI's).
@@ -1686,7 +1729,7 @@ index 4d7c46c1..ac9bcfb9 100644
  static uint32_t crc_addr, crc_left, crc_acc;
  
  // One chip operation a main-loop pass (F-001): a CRC slice, a page program or
-@@ -241,6 +250,7 @@ static uint32_t fw_addr  = 0;      // flash address of pg[0]
+@@ -241,6 +254,7 @@ static uint32_t fw_addr  = 0;      // flash address of pg[0]
  static uint16_t fw_fill  = 0;      // bytes buffered
  static uint8_t  fw_pg[256];
  static bool     fw_open  = false;
@@ -1694,7 +1737,7 @@ index 4d7c46c1..ac9bcfb9 100644
  
  static uint8_t flash_flush_page(void) {
      if (!fw_fill) return FS_OK;
-@@ -253,6 +263,19 @@ static uint8_t flash_flush_page(void) {
+@@ -253,6 +267,19 @@ static uint8_t flash_flush_page(void) {
      return FS_OK;
  }
  
@@ -1714,7 +1757,7 @@ index 4d7c46c1..ac9bcfb9 100644
  static void flash_command(uint8_t *data, uint8_t length) {
      uint8_t  cmd = data[2];
      uint8_t *p   = &data[3];
-@@ -278,7 +301,10 @@ static void flash_command(uint8_t *data, uint8_t length) {
+@@ -278,7 +305,11 @@ static void flash_command(uint8_t *data, uint8_t length) {
              return;
  
          case FC_UNLOCK:
@@ -1722,10 +1765,11 @@ index 4d7c46c1..ac9bcfb9 100644
 +            else display_upload_end();
              flash_set_unlocked(p[0] != 0);
 +            macro_reload();
++            rgb_options_reload();
              data[3] = FS_OK;
              return;
  
-@@ -292,7 +318,7 @@ static void flash_command(uint8_t *data, uint8_t length) {
+@@ -292,7 +323,7 @@ static void flash_command(uint8_t *data, uint8_t length) {
              // A page-aligned start keeps every later flush inside one page.
              if (a & 0xFFu)                  { data[3] = FS_BADARG;  return; }
              if (!flash_writable(a, 1))      { data[3] = FS_REFUSED; return; }
@@ -1734,7 +1778,7 @@ index 4d7c46c1..ac9bcfb9 100644
              data[3] = FS_OK;
              return;
  
-@@ -300,17 +326,55 @@ static void flash_command(uint8_t *data, uint8_t length) {
+@@ -300,19 +331,71 @@ static void flash_command(uint8_t *data, uint8_t length) {
              if (!fw_open)                   { data[3] = FS_BADARG;  return; }
              uint8_t n = p[0];
              if (n == 0 || n > length - 4)   { data[3] = FS_BADARG;  return; }
@@ -1798,8 +1842,24 @@ index 4d7c46c1..ac9bcfb9 100644
 +            return;
          }
  
++        case FC_EFFECTS:
++            if (length < 32) { data[3] = FS_BADARG; return; }
++            memset(&data[3], 0, (size_t)length - 3u);
++            for (uint8_t i = 0; i < rgb_effects_n && i < 27u; i++) {
++                data[5 + i] = rgb_effects[i].id;
++                data[4]     = (uint8_t)(i + 1u);
++            }
++            return;
++
++        case FC_LIGHTS:
++            if (length < 32) { data[3] = FS_BADARG; return; }
++            data[3] = rgb_options_read(p[0], &data[4], 28) ? FS_OK : FS_BUSY;
++            return;
++
          case FC_WRITE_END:
-@@ -383,6 +447,9 @@ enum {
+             data[3] = flash_flush_page();
+             if (data[3] == FS_OK) fw_open = false;
+@@ -383,6 +466,9 @@ enum {
       * dur_lo]. Seconds, big-endian, 16 bits -> 18.2 h, well past any track.
       * state 0 hands the band back to the clock. */
      TEXT_PLAYBACK = 0x04,
@@ -1809,7 +1869,7 @@ index 4d7c46c1..ac9bcfb9 100644
  };
  
  static inline bool is_text_cmd(const uint8_t *data, uint8_t length) {
-@@ -445,6 +512,12 @@ static bool text_command_inner(uint8_t *data, uint8_t length) {
+@@ -445,6 +531,12 @@ static bool text_command_inner(uint8_t *data, uint8_t length) {
                  return true;
              }
              return false;
@@ -2008,6 +2068,40 @@ index 72136941..81d3ada1 100644
  /* An indicator group's level (IND_LOCKS, IND_CHARGING: 0-100; the menu's
   * Indicators). Returns false when unset or garbage -- indicators.c keeps its
   * compile-time default. A saved 0 (Off) is distinct from unset. */
+diff --git a/keyboards/a_jazz/ak820pro/keyboard.json b/keyboards/a_jazz/ak820pro/keyboard.json
+index 7187237c..c533b15c 100644
+--- a/keyboards/a_jazz/ak820pro/keyboard.json
++++ b/keyboards/a_jazz/ak820pro/keyboard.json
+@@ -38,16 +38,25 @@
+         "driver": "custom",
+         "animations": {
+             "solid_color": true,
+-            "breathing": false,
++            "breathing": true,
++            "band_val": true,
+             "alphas_mods": true,
+             "pixel_rain": false,
+             "cycle_all": true,
+             "cycle_left_right": true,
+             "cycle_up_down": true,
+-            "rainbow_moving_chevron": false,
+-            "cycle_pinwheel": false,
++            "rainbow_moving_chevron": true,
++            "cycle_out_in": true,
++            "cycle_pinwheel": true,
+             "jellybean_raindrops": true,
+-            "typing_heatmap": true
++            "pixel_flow": true,
++            "typing_heatmap": true,
++            "digital_rain": true,
++            "solid_reactive_simple": true,
++            "solid_reactive_multicross": true,
++            "multisplash": true,
++            "solid_multisplash": true,
++            "starlight_smooth": true
+         },
+         "default": { "animation": "solid_color", "hue": 36, "sat": 64, "val": 191, "speed": 102 },
+         "layout": [
 diff --git a/keyboards/a_jazz/ak820pro/keymaps/via/keymap.c b/keyboards/a_jazz/ak820pro/keymaps/via/keymap.c
 index 09207551..c5cabf65 100644
 --- a/keyboards/a_jazz/ak820pro/keymaps/via/keymap.c
@@ -2438,7 +2532,7 @@ index 00000000..ee0c1072
 +bool macro_info(uint8_t out[10]);
 +bool macro_read(uint16_t offset, uint8_t *out, uint8_t n);
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu.c b/keyboards/a_jazz/ak820pro/menu/menu.c
-index c7827c59..cfc59364 100644
+index c7827c59..29f55c0a 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu.c
 @@ -1,9 +1,9 @@
@@ -2470,7 +2564,7 @@ index c7827c59..cfc59364 100644
  
  /* --- The tree ---------------------------------------------------------------
   * Every row a node of its own (options included: the top level's "Clock 24h"
-@@ -61,248 +58,50 @@ enum {
+@@ -61,251 +58,54 @@ enum {
      N_BV2,                                                      /* 57: Battery's third readout, Both (JD, 10-26) */
      N_DEFAULTS,                                                 /* 58: Reset settings (JD, 10-27), its confirm as a frame */
      N_PROBE, N_PROW,                                            /* 59-60: dev builds' Floor probe (11-04; the Write test's, 10-27 to 11-04); a row's index in val */
@@ -2506,6 +2600,7 @@ index c7827c59..cfc59364 100644
 +                                     N_PROFILES, N_MUSIC, N_DEFAULTS, N_DIAG,
 +                                     N_EXIT};
  static const uint8_t light_rows[] = {N_BACK, N_EFFECT, N_BRIGHT, N_HUE, N_SAT, N_SPEED, N_LIGHTS};
++static const uint8_t two_rows[]   = {N_BACK, N_EFFECT, N_BRIGHT, N_LIGHTS};   /* Alphas/Mods: its two colours are the web app's */
  static const uint8_t ind_rows[]   = {N_BACK, N_LOCKS, N_CHGL};
  static const uint8_t conn_rows[]  = {N_BACK, N_BT0, N_BT1, N_BT2, N_PAIRNOW};   /* P3: on BT */
 -/* 11-04 (JD: "can I manually drive that somehow? Can we stick something in
@@ -2745,10 +2840,16 @@ index c7827c59..cfc59364 100644
 -static const char *help_line(uint8_t t, uint8_t i) {
 -    return large() ? menu_help_lines_l[menu_help_start_l[t] + i] : menu_help_lines[menu_help_start[t] + i];
 -}
- 
- /* The live effect uses speed as its second colour (Alphas/Mods): Lighting's
-  * row and editor are Second color then, not Speed (P1b). */
-@@ -313,107 +112,74 @@ static bool two_tone(void) {
+-
+-/* The live effect uses speed as its second colour (Alphas/Mods): Lighting's
+- * row and editor are Second color then, not Speed (P1b). */
++
++/* The live effect is Alphas/Mods, which has two colours of its own and no
++ * speed (rgb_options.h): Lighting leaves those rows out. */
+ static bool two_tone(void) {
+     env_rgb_t c;
+     env_rgb_get(&c);
+@@ -313,107 +113,74 @@ static bool two_tone(void) {
  }
  
  static const char *label_of(uint8_t node) {
@@ -2826,7 +2927,7 @@ index c7827c59..cfc59364 100644
 +        case N_BRIGHT:   return "Brightness";
 +        case N_HUE:      return "Hue";
 +        case N_SAT:      return "Saturation";
-+        case N_SPEED:    return two_tone() ? "Second color" : "Speed";
++        case N_SPEED:    return "Speed";
 +        case N_LIGHTS:   return "Lights";
 +        case N_LOCKS:    return "Lock LEDs";
 +        case N_CHGL:     return "Charging";
@@ -2917,7 +3018,7 @@ index c7827c59..cfc59364 100644
  
  /* --- State ------------------------------------------------------------------ */
  
-@@ -426,33 +192,12 @@ static uint8_t  title_id;                   /* the latched title: a screen's, a
+@@ -426,33 +193,12 @@ static uint8_t  title_id;                   /* the latched title: a screen's, a
  static uint8_t  flash_id;                   /* 0 none */
  static uint16_t flash_t0;                   /* 16-bit ms */
  static uint8_t  confirm_page;               /* Reset counters: 0 the question, 1 done */
@@ -2954,7 +3055,7 @@ index c7827c59..cfc59364 100644
  static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (32-bit: the backstop is 180 s) */
  /* P5b: the profiles as the rows show them. Each row read the store itself
   * at every scan, a crc or two a time: 1.8 ms a pass more on the top level
-@@ -461,7 +206,7 @@ static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (
+@@ -461,7 +207,7 @@ static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (
   * under the row ISR. So it's read at most every 128 ms, and at once after a
   * click or a host's write; a key's load or a live change shows within the
   * 128 ms. pfs (P5d's eight slots): bits 0-7 the valid slots, 8-11 the
@@ -2963,7 +3064,31 @@ index c7827c59..cfc59364 100644
   * (prof_write_failed() at the last tick, so its rise says so) and, bits
   * 2-7, the 128 ms tick of the last read. A row's first need after it's
   * stale reads it afresh, so nothing is read on pages without these rows. */
-@@ -528,50 +273,36 @@ static uint8_t effects(void) {
+@@ -512,7 +258,13 @@ static const uint8_t *rows_of(uint8_t node, uint8_t *n) {
+         case N_POWER: *n = sizeof power_rows; return power_rows;
+         case N_CLOCK: *n = sizeof clock_rows; return clock_rows;
+         case N_BATT:  *n = sizeof batt_rows;  return batt_rows;
+-        case N_LIGHT: *n = sizeof light_rows; return light_rows;
++        case N_LIGHT:
++            if (two_tone()) {
++                *n = sizeof two_rows;
++                return two_rows;
++            }
++            *n = sizeof light_rows;
++            return light_rows;
+         case N_IND:   *n = sizeof ind_rows;   return ind_rows;
+         case N_CONN:  *n = sizeof conn_rows;  return conn_rows;
+         case N_PSLOT: *n = sizeof pslot_rows; return pslot_rows;   /* P5b; Profiles' own: row_count(), row_node() */
+@@ -521,57 +273,43 @@ static const uint8_t *rows_of(uint8_t node, uint8_t *n) {
+ }
+ /* P1b's choices list their options from the effect table: a list's or a
+  * choice's row count, and row i's node (an option's index in *val). An
+- * option's index is 4 bits of its signature: at most 15 effects. */
++ * option's index is 5 bits of its signature: at most 31 effects. */
+ static uint8_t effects(void) {
+     uint8_t n = env_effects();
+-    return n > 15 ? 15 : n;
++    return n > 31 ? 31 : n;
  }
  static uint8_t pfs_saved(void);
  static uint8_t pfs_nth(uint8_t k);
@@ -2999,16 +3124,14 @@ index c7827c59..cfc59364 100644
  static uint8_t row_node(uint8_t node, uint8_t i, uint8_t *val) {
      *val = 0;
 -    if (node == N_EFFECT || node == N_LIGHTS) {
+-        if (!i) return N_BACK;
+-        *val = (uint8_t)(i - 1u);
+-        return node == N_EFFECT ? N_EFFOPT : N_LTSOPT;
+-    }
+-    if (node == N_MUSIC) {   /* 12-07: an option's value in val, PLAYBACK_MUSIC_* (the page's order) */
 +    if (node == N_EFFECT || node == N_LIGHTS || node == N_MUSIC) {
          if (!i) return N_BACK;
          *val = (uint8_t)(i - 1u);
--        return node == N_EFFECT ? N_EFFOPT : N_LTSOPT;
-+        return node == N_EFFECT ? N_EFFOPT : node == N_LIGHTS ? N_LTSOPT : i <= MUSIC_ROWS ? N_MOPT : N_NONE;
-     }
--    if (node == N_MUSIC) {   /* 12-07: an option's value in val, PLAYBACK_MUSIC_* (the page's order) */
-+    if (node == N_GIF) {
-         if (!i) return N_BACK;
--        *val = (uint8_t)(i - 1u);
 -        return i <= MUSIC_ROWS ? N_MOPT : N_NONE;
 -    }
 -    if (node == N_FONT) {   /* 10-28: an option's face in val, ENV_FONT_* (font_opt[]'s order) */
@@ -3016,20 +3139,22 @@ index c7827c59..cfc59364 100644
 -        if (i > 3u) return N_NONE;
 -        *val = font_opt[i - 1u];
 -        return N_FOPT;
-+        *val = gif_nth((uint8_t)(i - 1u));
-+        return *val < 3u ? N_GIFOPT : N_NONE;
++        return node == N_EFFECT ? N_EFFOPT : node == N_LIGHTS ? N_LTSOPT : i <= MUSIC_ROWS ? N_MOPT : N_NONE;
      }
 -#ifdef MENU_PROBE
 -    if (node == N_PROBE) {
--        if (!i) return N_BACK;
++    if (node == N_GIF) {
+         if (!i) return N_BACK;
 -        *val = i;
 -        return i < PR_ROWS ? N_PROW : N_NONE;
--    }
++        *val = gif_nth((uint8_t)(i - 1u));
++        return *val < 3u ? N_GIFOPT : N_NONE;
+     }
 -#endif
      if (node == N_PROFILES) {   /* P5d: row i the (i - 1)th saved slot, its slot in val; then Save new */
          if (!i) return N_BACK;
          uint8_t s = pfs_nth((uint8_t)(i - 1u));
-@@ -593,19 +324,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
+@@ -593,19 +331,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
  static bool is_topic(uint8_t node) { return node == N_TOPIC0; }
  static bool is_list(uint8_t node) {
      return node == N_TOP || node == N_DIAG || node == N_HELP || node == N_LIGHT || node == N_IND || node == N_CONN ||
@@ -3052,7 +3177,16 @@ index c7827c59..cfc59364 100644
  static bool is_ind_editor(uint8_t node) { return node == N_LOCKS || node == N_CHGL; }   /* P2a */
  static bool is_editor(uint8_t node) { return node == N_SCREEN || (node >= N_BRIGHT && node <= N_SPEED) || is_ind_editor(node); }
  static bool is_confirm(uint8_t node) {   /* the confirm geometry's pages */
-@@ -627,7 +350,6 @@ static uint8_t field_of(uint8_t node) {
+@@ -615,7 +345,7 @@ static bool is_confirm(uint8_t node) {   /* the confirm geometry's pages */
+ static bool is_prof_screen(uint8_t node) {   /* P5b: a host restore pops these */
+     return node == N_PROFILES || is_pslot(node) || node == N_PSAVE || node == N_PDELETE || node == N_PRENAME;
+ }
+-static bool is_hue_editor(uint8_t node) { return node == N_HUE || (node == N_SPEED && two_tone()); }
++static bool is_hue_editor(uint8_t node) { return node == N_HUE; }
+ static uint8_t field_of(uint8_t node) {
+     switch (node) {
+         case N_EFFECT: return ME_MODE;
+@@ -627,7 +357,6 @@ static uint8_t field_of(uint8_t node) {
          case N_SCREEN: return ME_LCD;
          case N_LOCKS:  return ME_LOCKS;
          case N_CHGL:   return ME_CHG;
@@ -3060,7 +3194,7 @@ index c7827c59..cfc59364 100644
          default:       return ME_NONE;
      }
  }
-@@ -638,252 +360,140 @@ static int8_t effect_index(uint8_t mode) {
+@@ -638,252 +367,140 @@ static int8_t effect_index(uint8_t mode) {
  }
  /* An option's value: the effect's mode, or Lights' enable. */
  static uint8_t option_value(uint8_t node, uint8_t val) { return node == N_EFFOPT ? env_effect_mode(val) : val; }
@@ -3353,7 +3487,7 @@ index c7827c59..cfc59364 100644
  
 +/* --- Titles ------------------------------------------------------------------ */
 +enum { T_TOP = 1, T_POWER, T_CLOCK, T_DIAG, T_HELP, T_ABOUT, T_TOPIC0, T_RESET,
-+       T_LIGHT, T_SCREEN, T_EFFECT, T_BRIGHT, T_HUE, T_SAT, T_SPEED, T_SECOND, T_LIGHTS,
++       T_LIGHT, T_SCREEN, T_EFFECT, T_BRIGHT, T_HUE, T_SAT, T_SPEED, T_LIGHTS,
 +       T_BOOT, T_IND, T_CONN, T_LOCKS, T_CHGL, T_PAIRING, T_BATT, T_PROFILES, T_PSAVE, T_PDELETE, T_PRENAME,
 +       T_DEFAULTS, T_MORE, T_MUSIC, T_GIF,
 +       T_FLASH,   /* from here: a message for a moment, with no icon */
@@ -3367,7 +3501,7 @@ index c7827c59..cfc59364 100644
 +    [T_TOP] = "Configuration", [T_POWER] = "Power", [T_CLOCK] = "Clock", [T_DIAG] = "Diagnostics", [T_HELP] = "Help",
 +    [T_ABOUT] = "System info", [T_TOPIC0] = "Shortcuts", [T_RESET] = "Reset counters", [T_LIGHT] = "Lighting",
 +    [T_SCREEN] = "Screen", [T_EFFECT] = "Effect", [T_BRIGHT] = "Brightness", [T_HUE] = "Hue", [T_SAT] = "Saturation",
-+    [T_SPEED] = "Speed", [T_SECOND] = "Second color", [T_LIGHTS] = "Lights", [T_BOOT] = "Bootloader",
++    [T_SPEED] = "Speed", [T_LIGHTS] = "Lights", [T_BOOT] = "Bootloader",
 +    [T_IND] = "Indicators", [T_CONN] = "Connection", [T_LOCKS] = "Lock LEDs", [T_CHGL] = "Charging",
 +    [T_PAIRING] = "Pairing", [T_BATT] = "Battery", [T_PROFILES] = "Profiles", [T_PSAVE] = "Save here",
 +    [T_PDELETE] = "Delete", [T_PRENAME] = "Rename", [T_DEFAULTS] = "Reset", [T_MORE] = "Credits", [T_MUSIC] = "Music", [T_GIF] = "Show GIF",
@@ -3388,7 +3522,7 @@ index c7827c59..cfc59364 100644
 +        {N_DEFAULTS, T_DEFAULTS}, {N_MORE, T_MORE}, {N_MUSIC, T_MUSIC}, {N_GIF, T_GIF},
 +    };
 +    uint8_t n = cur()->node;
-+    if (n == N_SPEED) return two_tone() ? T_SECOND : T_SPEED;
++    if (n == N_SPEED) return T_SPEED;
 +    if (is_pslot(n)) return (uint8_t)(T_PSLOT0 + pslot);
 +    for (uint8_t i = 0; i < sizeof of / sizeof of[0]; i++)
 +        if (of[i][0] == n) return of[i][1];
@@ -3429,7 +3563,7 @@ index c7827c59..cfc59364 100644
  /* --- P5c: Rename's capture --------------------------------------------------- */
  
  /* rn: the capture's state in bits 0-1 (plans/SETTINGS-PROFILES-PLAN.md,
-@@ -892,8 +502,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
+@@ -892,8 +509,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
  enum { RN_OFF = 0, RN_WAIT = 1, RN_CAPTURE = 2, RN_DRAIN = 3, RN_STATE = 3, RN_ENTER = 4, RN_ESC = 8, RN_EDITED = 16 };
  static uint8_t rn;
  static void          rename_open(uint8_t slot, uint32_t now);   /* below, with the confirms */
@@ -3438,7 +3572,7 @@ index c7827c59..cfc59364 100644
  static menu_result_t rename_commit(uint32_t now);
  
  /* A key's character: US QWERTY's, the board seeing keycodes, not the host's
-@@ -973,8 +581,7 @@ void menu_rename_task(bool showing, uint32_t now) {
+@@ -973,8 +588,7 @@ void menu_rename_task(bool showing, uint32_t now) {
  static uint16_t pfs_get(void) {
      if (pfs_flags & PFS_STALE) {
          uint8_t rec[PROF_REC], a = prof_active_rec(rec), v = prof_valid_mask();
@@ -3448,7 +3582,7 @@ index c7827c59..cfc59364 100644
          pfs_flags &= (uint8_t)~PFS_STALE;
      }
      return pfs;
-@@ -985,7 +592,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
+@@ -985,7 +599,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
      uint8_t a = (uint8_t)((pfs_get() >> 8) & 15u);
      return a < PROF_SLOTS ? a : 0xFFu;
  }
@@ -3456,7 +3590,22 @@ index c7827c59..cfc59364 100644
  /* P5d's list: how many are saved; the kth saved slot (0xFF none); a slot's
   * place among the saved ones before it, so a saved slot's row is 1 + that. */
  static uint8_t pfs_saved(void) {
-@@ -1018,8 +624,7 @@ static void prof_list_fit(frame_t *f) {
+@@ -1008,18 +621,18 @@ static uint8_t pfs_rank(uint8_t slot) {
+  * list shrinks when the host deletes (the dev hooks), under the list or
+  * under a slot's page or confirm above it (codex, P5d's review: past the
+  * end, nothing was selected and a click did nothing; with top left at 8, a
+- * blank page). Not Profiles: nothing. */
+-static void prof_list_fit(frame_t *f) {
+-    if (f->node != N_PROFILES) return;
+-    uint8_t n = row_count(N_PROFILES);
++ * blank page). Lighting's too, when the effect changes to Alphas/Mods.
++ * Not one of these: nothing. */
++static void list_fit(frame_t *f) {
++    if (f->node != N_PROFILES && f->node != N_LIGHT) return;
++    uint8_t n = row_count(f->node);
+     if (f->cursor >= n) f->cursor = (uint8_t)(n - 1u);
+     f->top = (uint8_t)(f->cursor / ROWS * ROWS);
+ }
  /* P5e: the preview (JD, 10-26: "preload the profile as the user scrolls
   * over it"): a saved slot's lighting and LCD level, unsaved, in an
   * ME_PROFILE edit (menu_edit.c snapshots and restores the live settings,
@@ -3466,7 +3615,7 @@ index c7827c59..cfc59364 100644
  static void pv_show(uint8_t slot) {
      if (slot == pv) return;
      if (slot >= PROF_SLOTS) {
-@@ -1034,40 +639,180 @@ static void pv_show(uint8_t slot) {
+@@ -1034,40 +647,180 @@ static void pv_show(uint8_t slot) {
      pv = slot;
      pfs_flags |= PFS_STALE;
  }
@@ -3639,6 +3788,9 @@ index c7827c59..cfc59364 100644
 +        x = (uint8_t)(x + pw + 5u);
 +    }
 +}
++
++/* --- A list's rows ------------------------------------------------------------- */
++typedef struct { uint8_t node, val; bool on, lit; } row_t;   /* on: the saved option, the current slot, a switch that's on */
  
 -/* --- The list geometry (C8): 0 the title, 1 the separator, 2 the scrollbar,
 - * 3-10 the rows. The scrollbar's slot comes before the rows so a page step
@@ -3673,14 +3825,20 @@ index c7827c59..cfc59364 100644
 -       RK_MORE };                                                     /* P1d: More info's, its line in line */
 -
 -/* P1b's value rows (Lighting's, and the top level's Screen): which one, for
-+/* --- A list's rows ------------------------------------------------------------- */
-+typedef struct { uint8_t node, val; bool on, lit; } row_t;   /* on: the saved option, the current slot, a switch that's on */
-+
 +/* P1b's value rows (Lighting's, the Screen's, the indicators'): which one, for
   * the signature, and the live value, read as it composes (not latched: a
   * value changing between pieces changes the signature, which restarts the
   * slot). */
-@@ -1112,1383 +857,513 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
+@@ -1101,7 +854,7 @@ static uint8_t live_value(uint8_t node) {
+     }
+ }
+ /* As the Fn readout writes them (param_overlay.c): percentages with its
+- * rounding, the hue in degrees, the second colour as its offset. */
++ * rounding, the hue in degrees. */
+ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
+     switch (node) {
+         case N_EFFECT: {
+@@ -1112,1383 +865,503 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
          }
          case N_HUE:    snprintf(b, n, "%u", (unsigned)((v * 360u) / 256u)); break;
          case N_LIGHTS: snprintf(b, n, "%s", v ? "On" : "Off"); break;
@@ -3694,15 +3852,11 @@ index c7827c59..cfc59364 100644
 -            if (v) snprintf(b, n, "%u%%", (unsigned)v);
 -            else snprintf(b, n, "Off");
 -            break;
-+        case N_CHGL:   snprintf(b, n, "%u%%", (unsigned)v); break;
-         case N_SPEED:   /* Alphas/Mods' second colour: its offset; otherwise a percentage */
+-        case N_SPEED:   /* Alphas/Mods' second colour: its offset; otherwise a percentage */
 -            if (two_tone()) snprintf(b, n, "+%u", (unsigned)((v * 360u) / 256u));
 -            else snprintf(b, n, "%u%%", (unsigned)((v * 100u + 127u) / 255u));
 -            break;
-+            if (two_tone()) {
-+                snprintf(b, n, "+%u", (unsigned)((v * 360u) / 256u));
-+                break;
-+            }   /* fall through */
++        case N_CHGL:   snprintf(b, n, "%u%%", (unsigned)v); break;
          default: snprintf(b, n, "%u%%", (unsigned)((v * 100u + 127u) / 255u)); break;
      }
  }
@@ -4410,7 +4564,7 @@ index c7827c59..cfc59364 100644
 -        return (uint16_t)(0x1000u | (h & 0x0FFCu) | (x->bullet ? 2u : 0u) | (x->lit ? 1u : 0u));
 +    if (x->node == N_NONE) return 0;
 +    if (value_which(x->node) >= 0) {   /* 0xE000 | which << 10 | variant << 9 | value << 1 | lit */
-+        uint16_t variant = ((x->node == N_SPEED && two_tone()) || x->node == N_CHGL) ? 1u : 0u;
++        uint16_t variant = x->node == N_CHGL ? 1u : 0u;
 +        return (uint16_t)(0xE000u | ((uint16_t)value_which(x->node) << 10) | (variant << 9) | ((uint16_t)x->val << 1) | (x->lit ? 1u : 0u));
      }
 -    if (x->kind == RK_ITEM && clk_row(x->node) >= 0 && clk_row(x->node) < 5) return clock_sig(x, (uint8_t)clk_row(x->node));
@@ -4456,7 +4610,7 @@ index c7827c59..cfc59364 100644
 -            return (uint16_t)(0xE000u | ((uint16_t)value_which(x->node) << 10) | (variant << 9) |
 -                              ((uint16_t)x->val << 1) | (x->lit ? 1u : 0u));
 -        }
-+    return (uint16_t)((1u << 14) | ((uint16_t)x->node << 8) | ((uint16_t)(x->val & 15u) << 4) | (x->on ? 2u : 0u) | (x->lit ? 1u : 0u));
++    return (uint16_t)((1u << 14) | ((uint16_t)x->node << 8) | ((uint16_t)(x->val & 15u) << 4) | (uint16_t)((x->val >> 2) & 4u) | (x->on ? 2u : 0u) | (x->lit ? 1u : 0u));   /* val's fifth bit at bit 2 */
 +}
 +static bool row_red(uint8_t node) { return node == N_EXIT || node == N_PDELETE; }
 +static bool opens(uint8_t node) {   /* a row with a page of its own and no value to show */
@@ -5158,13 +5312,13 @@ index c7827c59..cfc59364 100644
 -/* The marker's column for the hue it shows: Second color's lands at hue +
 - * speed. 4 + round(a * 120 / 256): 4-124. */
 -static uint8_t marker_x(void) {
-+static uint8_t marker_x(void) {   /* the strip's column of the hue that shows: Second color's lands at hue + speed */
++static uint8_t marker_x(void) {   /* the strip's column of the hue that shows */
      uint8_t a = me_value();
-     if (cur()->node == N_SPEED) {
-         env_rgb_t c;
-         env_rgb_get(&c);
-         a = (uint8_t)(c.h + a);
-     }
+-    if (cur()->node == N_SPEED) {
+-        env_rgb_t c;
+-        env_rgb_get(&c);
+-        a = (uint8_t)(c.h + a);
+-    }
 -    return (uint8_t)(STRIP_X0 + (a * 120u + 128u) / 256u);
 +    return (uint8_t)(BAR_X + (a * (BAR_W - 1u) + 127u) / 255u);
  }
@@ -5498,7 +5652,7 @@ index c7827c59..cfc59364 100644
  
  static void push(uint8_t node, uint8_t cursor) {
      if (depth >= sizeof stack / sizeof stack[0]) return;   /* four deep at most: P5b's confirms */
-@@ -2500,11 +1375,7 @@ static void flash(uint8_t id, uint32_t now) {
+@@ -2500,11 +1373,7 @@ static void flash(uint8_t id, uint32_t now) {
  }
  
  void menu_open(uint32_t now) {
@@ -5510,7 +5664,7 @@ index c7827c59..cfc59364 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2517,15 +1388,11 @@ void menu_open(uint32_t now) {
+@@ -2517,15 +1386,11 @@ void menu_open(uint32_t now) {
      push(N_TOP, 0);
      title_id = T_TOP;
      retitle(now);
@@ -5527,7 +5681,7 @@ index c7827c59..cfc59364 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2539,52 +1406,22 @@ void menu_return_from_diag(uint32_t now) {
+@@ -2539,52 +1404,22 @@ void menu_return_from_diag(uint32_t now) {
      push(N_DIAG, DIAG_ROW_HEALTH);
      title_id = T_DIAG;
      retitle(now);
@@ -5586,7 +5740,7 @@ index c7827c59..cfc59364 100644
  }
  
  static menu_result_t pop(uint32_t now) {
-@@ -2592,19 +1429,12 @@ static menu_result_t pop(uint32_t now) {
+@@ -2592,19 +1427,12 @@ static menu_result_t pop(uint32_t now) {
      uint8_t from = cur()->node;
      if (is_editor(from) || is_preview(from)) me_cancel();   /* never leave an edit open (a no-op once saved) */
      if (from == N_PROFILES) pv_show(PV_LIVE);                /* P5e: out of Profiles, the live settings */
@@ -5597,17 +5751,18 @@ index c7827c59..cfc59364 100644
      if (cur()->node == N_PSLOT) pv_show(pslot);              /* P5e: back from a confirm, its profile again */
      /* P5d: back on its row, wherever a host's write moved it; in range either way */
      if (from == N_PSLOT && pfs_valid(pslot)) cur()->cursor = (uint8_t)(1u + pfs_rank(pslot));
-     prof_list_fit(cur());
+-    prof_list_fit(cur());
 -    if (is_editor(from)) {   /* back to its list: a layout change, both ways (ms_set_layout's clear) */
 -        retitle(now);
 -        ms_set_layout(l_list(), false);
 -    } else
 -        show(false, is_confirm(from), now);
++    list_fit(cur());
 +    show(now);
      return MENU_NONE;
  }
  
-@@ -2630,8 +1460,7 @@ static void open_editor(uint8_t node, uint32_t now) {
+@@ -2630,8 +1458,7 @@ static void open_editor(uint8_t node, uint32_t now) {
      me_open(field_of(node));
      ft_have = false;
      push(node, 0);
@@ -5617,7 +5772,7 @@ index c7827c59..cfc59364 100644
  }
  
  /* A 0-255 value as its percentage (fmt_value's rounding), and the value
-@@ -2674,72 +1503,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
+@@ -2674,72 +1501,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
      ms_retarget();
  }
  
@@ -5690,7 +5845,7 @@ index c7827c59..cfc59364 100644
  
  static menu_result_t activate(uint32_t now) {
      frame_t *f = cur();
-@@ -2755,44 +1518,30 @@ static menu_result_t activate(uint32_t now) {
+@@ -2755,44 +1516,30 @@ static menu_result_t activate(uint32_t now) {
          flash(T_SAVED, now);
          return pop(now);
      }
@@ -5743,7 +5898,7 @@ index c7827c59..cfc59364 100644
              return MENU_NONE;
          case N_SCREEN:
          case N_BRIGHT:
-@@ -2807,28 +1556,17 @@ static menu_result_t activate(uint32_t now) {
+@@ -2807,28 +1554,17 @@ static menu_result_t activate(uint32_t now) {
          case N_HELP:
          case N_LIGHT:
          case N_IND:
@@ -5776,7 +5931,7 @@ index c7827c59..cfc59364 100644
              }
              return MENU_NONE;
          case N_BT0:
-@@ -2857,10 +1595,22 @@ static menu_result_t activate(uint32_t now) {
+@@ -2857,10 +1593,22 @@ static menu_result_t activate(uint32_t now) {
              (void)sync_model();
              f->cursor = (uint8_t)(1u + slot);
              push(N_PAIRING, slot);
@@ -5801,7 +5956,7 @@ index c7827c59..cfc59364 100644
          case N_ABOUT:
              open_about(now);
              return MENU_NONE;
-@@ -2891,7 +1641,7 @@ static menu_result_t activate(uint32_t now) {
+@@ -2891,7 +1639,7 @@ static menu_result_t activate(uint32_t now) {
              pslot = val;
              pv_show(val);   /* P5e: at once, not after a rest: a click is deliberate */
              push(N_PSLOT, 1);
@@ -5810,7 +5965,7 @@ index c7827c59..cfc59364 100644
              return MENU_NONE;
          }
          case N_PNEW: {   /* P5d: the live settings into the first free slot as Profile n, which becomes the active one */
-@@ -2943,23 +1693,34 @@ static menu_result_t activate(uint32_t now) {
+@@ -2943,23 +1691,34 @@ static menu_result_t activate(uint32_t now) {
          case N_PDELETE:   /* overwriting and deleting ask first (Decided 5) */
              if (node == N_PSAVE) pv_show(PV_LIVE);   /* P5e: Save's confirm shows what it would save */
              push(node, pslot);
@@ -5849,12 +6004,14 @@ index c7827c59..cfc59364 100644
              }
              return MENU_NONE;
      }
-@@ -2993,14 +1754,11 @@ static menu_result_t pconfirm_click(uint32_t now) {
+@@ -2992,15 +1751,12 @@ static menu_result_t pconfirm_click(uint32_t now) {
+     if (st != PROF_OK) return pop(now);
      pv_show(PV_LIVE);                /* P5e: its profile gone, the live settings */
      depth = (uint8_t)(depth - 2u);   /* the confirm and the slot's page */
-     prof_list_fit(cur());            /* P5d: the deleted row's index, now the next row's */
+-    prof_list_fit(cur());            /* P5d: the deleted row's index, now the next row's */
 -    retitle(now);
 -    ms_set_layout(l_list(), false);
++    list_fit(cur());            /* P5d: the deleted row's index, now the next row's */
 +    show(now);
      return MENU_NONE;
  }
@@ -5866,7 +6023,7 @@ index c7827c59..cfc59364 100644
  static void rename_open(uint8_t slot, uint32_t now) {
      uint8_t rec[PROF_REC];
      memset(pg.name, 0, sizeof pg.name);
-@@ -3011,25 +1769,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
+@@ -3011,25 +1767,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
       * on theirs). */
      rn = (rn & RN_STATE) == RN_DRAIN ? RN_DRAIN : RN_WAIT;
      push(N_PRENAME, slot);
@@ -5893,7 +6050,7 @@ index c7827c59..cfc59364 100644
  }
  /* Enter or the knob's click: the name written, its trailing spaces dropped
   * (an empty name: "Profile n" again); back to the slot's page. */
-@@ -3061,11 +1801,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3061,11 +1799,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      if (!depth) return MENU_NONE;
      /* Before navigation reads it (codex, P1a's code review: a choice opened
       * on the previous pass's saved value, and a click committed it); and the
@@ -5906,7 +6063,7 @@ index c7827c59..cfc59364 100644
      pfs_flags   |= PFS_STALE;   /* P5b: a click may write a slot; the store is read afresh */
      /* P5e: the knob moved: the rest previews again. And an external change
       * menu_tick() hasn't taken yet (input runs first in a pass) while pv
-@@ -3080,10 +1818,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3080,10 +1816,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      uint8_t g0   = ms_tgen();
      frame_t *f = cur();
      if (turns) {
@@ -5917,7 +6074,7 @@ index c7827c59..cfc59364 100644
          if (is_editor(f->node))
              edit_turn(turns, now);
          else if (is_list(f->node) || is_choice(f->node)) {
-@@ -3092,19 +1826,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3092,19 +1824,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
              if (c < 0) c += n;
              f->cursor = (uint8_t)c;
              f->top    = (uint8_t)(f->cursor / ROWS * ROWS);   /* lists page by a screen */
@@ -5942,7 +6099,7 @@ index c7827c59..cfc59364 100644
                  ms_retarget();
              }
          }
-@@ -3142,7 +1872,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3142,7 +1870,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
                      flash(T_PBUSY, now);
                      return MENU_NONE;
                  }
@@ -5951,7 +6108,7 @@ index c7827c59..cfc59364 100644
                  pfs_flags |= PFS_STALE;
                  confirm_page = 1;
                  flash(T_DEFAULTS_DONE, now);
-@@ -3169,21 +1899,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3169,21 +1897,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      return MENU_NONE;
  }
  
@@ -5976,7 +6133,7 @@ index c7827c59..cfc59364 100644
      /* P1b: an external write is a new target (codex, round two); one that
       * cancelled the open edit also pops it, with "Cancelled". */
      uint8_t pend  = me_take_pending();
-@@ -3197,7 +1922,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3197,7 +1920,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
                   * ("cd", "da"), so it's invalidated too, first, whatever
                   * else came in the same pass (a refused Enter keeps the
                   * page: codex's verify). */
@@ -5985,6 +6142,24 @@ index c7827c59..cfc59364 100644
                  moved = true;
              }
              if (k & RN_ENTER) (void)rename_commit(now);
+@@ -3221,6 +1944,8 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+         moved = false;
+     } else if (pend)
+         moved = true;
++    if (pend)
++        for (uint8_t i = 0; i < depth; i++) list_fit(&stack[i]);   /* Lighting has fewer rows for some effects */
+     /* P5b: the host wrote the block (a restore, the dev hooks): the names
+      * repaint, which the rows' signatures don't carry. Here, outside the
+      * scheduler's scans, as the Clock's jump below. */
+@@ -3228,7 +1953,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+     if (host_changed) {
+         ms_invalidate_all();
+         pfs_flags |= PFS_STALE;
+-        for (uint8_t i = 0; i < depth; i++) prof_list_fit(&stack[i]);   /* P5d: a host's delete shrinks the list */
++        for (uint8_t i = 0; i < depth; i++) list_fit(&stack[i]);   /* P5d: a host's delete shrinks the list */
+         moved = true;
+     }
+     uint8_t tk = (uint8_t)((now >> 7) << 2) & PFS_TICKS;   /* the profiles' snapshot: every 128 ms */
 @@ -3263,52 +1988,16 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
          depth           = 1;
          stack[0].cursor = row_index(N_TOP, row);
@@ -6130,7 +6305,7 @@ index baaf2d17..93f370cc 100644
 -#define MENU_HINT_FROM 4000u     /* the hints after 4 s idle: "Turn + Click Knob" 1 s, */
 -#define MENU_HINT_EVERY 6000u    /* then "Hold to Go Back" 1 s (JD, 10-24), every 6 s */
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_env.h b/keyboards/a_jazz/ak820pro/menu/menu_env.h
-index 633fa41d..6b0d3a85 100644
+index 633fa41d..4ba6f149 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_env.h
 +++ b/keyboards/a_jazz/ak820pro/menu/menu_env.h
 @@ -26,6 +26,8 @@ void     env_power_set(uint8_t m);      /* power_set_mode() */
@@ -6142,7 +6317,16 @@ index 633fa41d..6b0d3a85 100644
  void     env_music_set(uint8_t m);      /* display_set_music_mode() + kb_eeconfig_set_music_mode(), as Fn+M */
  void     env_health_reset(void);        /* health_reset() + display_debug_refresh() */
  /* The Clock's examples (10-25): the RTC's time now (rtc_get_time()); false
-@@ -101,6 +103,20 @@ bool     env_effect_two_tone(uint8_t mode);         /* the mode uses speed as it
+@@ -94,13 +96,28 @@ uint8_t  env_ind_forced(void);                      /* the force bits, 1 << whic
+ uint8_t  env_effects(void);                         /* rgb_effects_n */
+ uint8_t  env_effect_mode(uint8_t i);
+ uint8_t  env_effect_id(uint8_t i);                  /* P5a: rgb_effects[i]'s stable id, append-only (check_effect_ids.py) */
++uint8_t  env_effect_current_id(uint8_t id);         /* an effect that became another's option: that one's id */
+ const char *env_effect_name(uint8_t i);
+-bool     env_effect_two_tone(uint8_t mode);         /* the mode uses speed as its second colour's hue offset (Alphas/Mods) */
++bool     env_effect_two_tone(uint8_t mode);         /* Alphas/Mods: two colours of its own, no speed */
+ /* The bootloader item: Fn+Esc's path (the splash, 1.5 s, reset_keyboard());
+  * and whether the battery is in its reserve, when it refuses (flash.sh's
   * rule: power_lights_cut()). */
  bool     env_bootloader(void);   /* false: a key's release couldn't be sent over the radio: not entered */
  bool     env_reserve(void);
@@ -6164,7 +6348,7 @@ index 633fa41d..6b0d3a85 100644
   * RAM cache, and a write through wear_leveling_write() itself, for its
   * status (QMK's EEPROM wrapper discards it). Never while env_recovering():
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_glue.c b/keyboards/a_jazz/ak820pro/menu/menu_glue.c
-index 247cbabd..a878caaa 100644
+index 247cbabd..b4d628d2 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_glue.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu_glue.c
 @@ -71,9 +71,12 @@ uint8_t env_power_mode(void) { return (uint8_t)power_mode(); }
@@ -6188,7 +6372,15 @@ index 247cbabd..a878caaa 100644
          case PSET_MUSIC: display_set_param_status(display_music_label(v)); break;
          case PSET_LCD: param_show_lcd_brightness(); break;
          case PSET_POWER: display_set_param_status(power_mode_name(v)); break;
-@@ -192,6 +196,23 @@ bool env_bootloader(void) {
+@@ -170,6 +174,7 @@ uint8_t     env_ind_forced(void) { return indicator_forced(); }
+ uint8_t     env_effects(void) { return rgb_effects_n; }
+ uint8_t     env_effect_mode(uint8_t i) { return i < rgb_effects_n ? rgb_effects[i].mode : 0; }
+ const char *env_effect_name(uint8_t i) { return i < rgb_effects_n ? rgb_effects[i].name : ""; }
++uint8_t     env_effect_current_id(uint8_t id) { return rgb_effect_current_id(id); }
+ uint8_t     env_effect_id(uint8_t i) { return i < rgb_effects_n ? rgb_effects[i].id : 0xFFu; }
+ /* The bootloader item: the raw-HID jump's preparation (hid_protocol.c,
+  * HC_BOOTLOADER; codex on the item: over BT clear_keyboard()'s releases are
+@@ -192,6 +197,23 @@ bool env_bootloader(void) {
   * latched a few seconds after power arrives). */
  bool env_reserve(void) { return battery_on_battery() && power_lights_cut(); }
  
@@ -6212,6 +6404,15 @@ index 247cbabd..a878caaa 100644
  /* P5a, the settings profiles (menu/profiles.c). The block is the EEPROM's top
   * 218 B (P5d's eight slots), the settings' owner the byte below it (the
   * 10-31 audit's review), and the dynamic keymap's macros end below that
+@@ -319,7 +341,7 @@ void env_settings_touch(void) { kb_eeconfig_touch(); }
+ bool env_settings_pending(void) { return kb_eeconfig_write_pending(); }
+ bool        env_effect_two_tone(uint8_t mode) {
+ #ifdef ENABLE_RGB_MATRIX_ALPHAS_MODS
+-    return mode == RGB_MATRIX_ALPHAS_MODS;   /* alpha_mods_anim.h: hsv.h += speed */
++    return mode == RGB_MATRIX_ALPHAS_MODS;   /* its colours: rgb_options.h */
+ #else
+     (void)mode;
+     return false;
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_ops.c b/keyboards/a_jazz/ak820pro/menu/menu_ops.c
 index dc7b9ff5..2172ff93 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_ops.c
@@ -6383,7 +6584,7 @@ index ab11bd6b..bf087fc2 100644
  } po_event_t;
  
 diff --git a/keyboards/a_jazz/ak820pro/menu/profiles.c b/keyboards/a_jazz/ak820pro/menu/profiles.c
-index e808df98..80c92585 100644
+index e808df98..d11f08af 100644
 --- a/keyboards/a_jazz/ak820pro/menu/profiles.c
 +++ b/keyboards/a_jazz/ak820pro/menu/profiles.c
 @@ -13,7 +13,7 @@
@@ -6406,7 +6607,15 @@ index e808df98..80c92585 100644
      if (f & PF_BVIEW) {   /* the readout 1-3 or Icon only's bit alone, one face or none, nothing else */
          uint8_t b = rec[PR_BVIEW], v = (uint8_t)(b & PROF_BVIEW_VIEW);
          bool    bad_view = (b & PROF_BVIEW_ICONBIT) ? v != 0u : v < PROF_BVIEW_PERCENT || v > PROF_BVIEW_BOTH;
-@@ -413,7 +413,8 @@ static void capture_body(uint8_t *rec, uint8_t fields) {
+@@ -361,6 +361,7 @@ static uint8_t effect_id_of(uint8_t mode) {
+ }
+ static bool mode_of_id(uint8_t id, uint8_t *mode) {
+     if (id == 0u) return false;
++    id = env_effect_current_id(id);
+     for (uint8_t i = 0; i < env_effects(); i++)
+         if (env_effect_id(i) == id) {
+             *mode = env_effect_mode(i);
+@@ -413,7 +414,8 @@ static void capture_body(uint8_t *rec, uint8_t fields) {
      rec[PR_LCD]      = env_lcd_level();
      rec[PR_LOCKS]    = env_ind_level(ENV_IND_LOCKS);
      rec[PR_CHARGING] = env_ind_level(ENV_IND_CHARGING);
@@ -6416,7 +6625,15 @@ index e808df98..80c92585 100644
      rec[PR_BVIEW]    = (uint8_t)(view_bits(env_batt_view()) | face_bits(env_font()) |   /* 10-28: the face beside it */
                                orient_bits(env_orient()));                         /* 12-10: the orientation */
      if (fields & PF_POWER) rec[PR_POWER] = env_power_mode();
-@@ -464,6 +465,7 @@ uint8_t prof_apply(const uint8_t *rec, bool live) {
+@@ -434,6 +436,7 @@ bool prof_differs(const uint8_t *rec) {
+     };
+     uint8_t live[PROF_REC], f = rec[PR_FIELDS] & PF_PROFILE;
+     capture_body(live, PF_LIVE);   /* no crc: only the fields are compared */
++    if (env_effect_current_id(rec[PR_EFFECT]) == live[PR_EFFECT]) live[PR_EFFECT] = rec[PR_EFFECT];   /* a merged effect is no change */
+     if ((f & PF_LIGHTING) && memcmp(&live[PR_RGB_ON], &rec[PR_RGB_ON], PR_SPEED - PR_RGB_ON + 1u)) return true;
+     for (uint8_t i = 0; i < 4u; i++)
+         if ((f & field_at[i][0]) && live[field_at[i][1]] != rec[field_at[i][1]]) return true;
+@@ -464,6 +467,7 @@ uint8_t prof_apply(const uint8_t *rec, bool live) {
      if (f & PF_CLOCK) {
          env_clock_set(kb_clock_byte_clock(rec[PR_CLOCK]));
          env_music_set(kb_clock_byte_music(rec[PR_CLOCK]));   /* 12-07 */
@@ -6424,7 +6641,7 @@ index e808df98..80c92585 100644
      }
      if (f & PF_BVIEW) {
          env_batt_view_set(view_of(rec[PR_BVIEW]));
-@@ -658,9 +660,13 @@ static uint8_t set_field(uint8_t field, uint8_t v) {
+@@ -658,9 +662,13 @@ static uint8_t set_field(uint8_t field, uint8_t v) {
              env_ind_set(field == PSET_LOCKS ? ENV_IND_LOCKS : ENV_IND_CHARGING, v, true);
              return PROF_OK;
          case PSET_CLOCK:
@@ -6439,7 +6656,7 @@ index e808df98..80c92585 100644
          case PSET_MUSIC:
              if (v >= KB_MUSIC_MODES) return PROF_INVALID;
              env_music_set(v);
-@@ -916,7 +922,7 @@ uint8_t prof_reset(void) {
+@@ -916,7 +924,7 @@ uint8_t prof_reset(void) {
      rec[PR_LCD]      = d.lcd;
      rec[PR_LOCKS]    = d.locks;
      rec[PR_CHARGING] = d.charging;
@@ -6462,11 +6679,132 @@ index 39865ce1..9cc1ee37 100644
  };
  uint8_t prof_set_field(uint8_t field, uint8_t v);   /* PROF_OK, PROF_INVALID, PROF_BAD */
  /* 12-10, HC_PROFILES sub 11's operations (the settings window's P2): append only. */
+diff --git a/keyboards/a_jazz/ak820pro/param_overlay.c b/keyboards/a_jazz/ak820pro/param_overlay.c
+index 3ee59dca..fc7e08b9 100644
+--- a/keyboards/a_jazz/ak820pro/param_overlay.c
++++ b/keyboards/a_jazz/ak820pro/param_overlay.c
+@@ -155,17 +155,7 @@ void param_repeat_task(void) {
+  * is legible where "136" needs you to know the scale. Hue is the exception --
+  * it is circular, so degrees are the meaningful unit. */
+ 
+-/* ALPHAS_MODS has no animation: it reuses rgb_matrix_config.speed as the hue
+- * OFFSET of the second colour (alpha_mods_anim.h does `hsv.h += speed`). So the
+- * speed keys are the second-colour dial, and reporting them as "Speed 50%"
+- * describes the wrong quantity entirely. Report degrees off the base hue. */
+ static void fmt_speed(char *buf, size_t n, uint8_t sp) {
+-#ifdef ENABLE_RGB_MATRIX_ALPHAS_MODS
+-    if (rgb_matrix_get_mode() == RGB_MATRIX_ALPHAS_MODS) {
+-        snprintf(buf, n, "2nd  %+4d", (int)((sp * 360) / 256));
+-        return;
+-    }
+-#endif
+     snprintf(buf, n, "Speed  %3u%%", (unsigned)((sp * 100u + 127u) / 255u));
+ }
+ 
 diff --git a/keyboards/a_jazz/ak820pro/power.c b/keyboards/a_jazz/ak820pro/power.c
-index c4776afb..cc6a967f 100644
+index c4776afb..6fb148cc 100644
 --- a/keyboards/a_jazz/ak820pro/power.c
 +++ b/keyboards/a_jazz/ak820pro/power.c
-@@ -376,8 +376,13 @@ void power_task(void) {
+@@ -31,6 +31,7 @@
+ #include <stdio.h>
+ #include "quantum.h"
+ #include "power.h"
++#include "rgb_options.h"
+ #include "battery.h"
+ #include "kb_eeconfig.h"
+ #include "graphics/display.h"
+@@ -236,6 +237,42 @@ bool power_wide_mode(void) {
+ #ifdef ENABLE_RGB_MATRIX_TYPING_HEATMAP
+            || m == RGB_MATRIX_TYPING_HEATMAP
+ #endif
++#ifdef ENABLE_RGB_MATRIX_BREATHING
++           || m == RGB_MATRIX_BREATHING
++#endif
++#ifdef ENABLE_RGB_MATRIX_BAND_VAL
++           || m == RGB_MATRIX_BAND_VAL
++#endif
++#ifdef ENABLE_RGB_MATRIX_STARLIGHT_SMOOTH
++           || m == RGB_MATRIX_STARLIGHT_SMOOTH
++#endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_REACTIVE_SIMPLE
++           || m == RGB_MATRIX_SOLID_REACTIVE_SIMPLE
++#endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_REACTIVE_MULTICROSS
++           || m == RGB_MATRIX_SOLID_REACTIVE_MULTICROSS
++#endif
++#ifdef ENABLE_RGB_MATRIX_MULTISPLASH
++           || m == RGB_MATRIX_MULTISPLASH
++#endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_MULTISPLASH
++           || m == RGB_MATRIX_SOLID_MULTISPLASH
++#endif
++#ifdef ENABLE_RGB_MATRIX_RAINBOW_MOVING_CHEVRON
++           || m == RGB_MATRIX_RAINBOW_MOVING_CHEVRON
++#endif
++#ifdef ENABLE_RGB_MATRIX_CYCLE_OUT_IN
++           || m == RGB_MATRIX_CYCLE_OUT_IN
++#endif
++#ifdef ENABLE_RGB_MATRIX_CYCLE_PINWHEEL
++           || m == RGB_MATRIX_CYCLE_PINWHEEL
++#endif
++#ifdef ENABLE_RGB_MATRIX_PIXEL_FLOW
++           || m == RGB_MATRIX_PIXEL_FLOW
++#endif
++#ifdef ENABLE_RGB_MATRIX_DIGITAL_RAIN
++           || m == RGB_MATRIX_DIGITAL_RAIN
++#endif
+ #ifdef RGB_MATRIX_CUSTOM_KB
+            || m == RGB_MATRIX_CUSTOM_RAIN
+            || m == RGB_MATRIX_CUSTOM_RAINFALL
+@@ -245,7 +282,7 @@ bool power_wide_mode(void) {
+ }
+ /* An effect whose brightness varies per LED hands the wrap that local value,
+  * 255 at its brightest and with the global value left out (config.h's
+- * RGB_MATRIX_TYPING_HEATMAP_VAL, RAIN and RAINFALL). A uniform effect hands it the
++ * RGB_MATRIX_TYPING_HEATMAP_VAL and RGB_MATRIX_EFFECT_HSV, RAIN and RAINFALL). A uniform effect hands it the
+  * config's value, which the flush applies, so the chroma is at full value. */
+ static bool power_local_value_mode(void) {
+     uint8_t m = rgb_matrix_get_mode();
+@@ -254,15 +291,38 @@ static bool power_local_value_mode(void) {
+ #ifdef ENABLE_RGB_MATRIX_TYPING_HEATMAP
+            || m == RGB_MATRIX_TYPING_HEATMAP
+ #endif
++#ifdef ENABLE_RGB_MATRIX_BREATHING
++           || m == RGB_MATRIX_BREATHING
++#endif
++#ifdef ENABLE_RGB_MATRIX_BAND_VAL
++           || m == RGB_MATRIX_BAND_VAL
++#endif
++#ifdef ENABLE_RGB_MATRIX_STARLIGHT_SMOOTH
++           || m == RGB_MATRIX_STARLIGHT_SMOOTH
++#endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_REACTIVE_SIMPLE
++           || m == RGB_MATRIX_SOLID_REACTIVE_SIMPLE
++#endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_REACTIVE_MULTICROSS
++           || m == RGB_MATRIX_SOLID_REACTIVE_MULTICROSS
++#endif
++#ifdef ENABLE_RGB_MATRIX_MULTISPLASH
++           || m == RGB_MATRIX_MULTISPLASH
++#endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_MULTISPLASH
++           || m == RGB_MATRIX_SOLID_MULTISPLASH
++#endif
+ #ifdef RGB_MATRIX_CUSTOM_KB
+            || m == RGB_MATRIX_CUSTOM_RAIN
+            || m == RGB_MATRIX_CUSTOM_RAINFALL
++           || m == RGB_MATRIX_CUSTOM_DRIFT
+ #endif
+         ;
+ }
+ rgb_t rgb_matrix_hsv_to_rgb(hsv_t hsv) {
+     if (power_wide_mode()) {
+         if (!power_local_value_mode()) hsv.v = 255;   /* the chroma; the value and the cap are the flush's */
++        if (rgb_matrix_effect_colors() == RGB_COLORS_GRADIENT) return rgb_options_blend(hsv.h, hsv.v);   /* the owner's own colours */
+     } else if (hsv.v > val_cap) {
+         hsv.v = val_cap;
+     }
+@@ -376,8 +436,13 @@ void power_task(void) {
       * "Charge now" is said again, in this pass, on the dashboard it returns
       * to: its first post may have expired behind them, and the post's sleep
       * hold must start before the next pass's sleep (Astra, 11-23, 11-24). */
@@ -6482,8 +6820,512 @@ index c4776afb..cc6a967f 100644
      }
      if (resv && reserve_owed) {
          reserve_owed      = false;
+diff --git a/keyboards/a_jazz/ak820pro/rgb_effects.c b/keyboards/a_jazz/ak820pro/rgb_effects.c
+index 0d099735..9a885edd 100644
+--- a/keyboards/a_jazz/ak820pro/rgb_effects.c
++++ b/keyboards/a_jazz/ak820pro/rgb_effects.c
+@@ -30,6 +30,9 @@ const rgb_effect_t rgb_effects[] = {
+ #ifdef ENABLE_RGB_MATRIX_BREATHING
+     {RGB_MATRIX_BREATHING, 3, "Breathing"},
+ #endif
++#ifdef ENABLE_RGB_MATRIX_BAND_VAL
++    {RGB_MATRIX_BAND_VAL, 22, "Band"},
++#endif
+ #ifdef ENABLE_RGB_MATRIX_CYCLE_ALL
+     {RGB_MATRIX_CYCLE_ALL, 4, "Cycle All"},
+ #endif
+@@ -45,20 +48,70 @@ const rgb_effect_t rgb_effects[] = {
+ #ifdef ENABLE_RGB_MATRIX_CYCLE_PINWHEEL
+     {RGB_MATRIX_CYCLE_PINWHEEL, 8, "Pinwheel"},
+ #endif
++#ifdef ENABLE_RGB_MATRIX_CYCLE_OUT_IN
++    {RGB_MATRIX_CYCLE_OUT_IN, 14, "Cycle O-I"},
++#endif
+ #ifdef ENABLE_RGB_MATRIX_JELLYBEAN_RAINDROPS
+     {RGB_MATRIX_JELLYBEAN_RAINDROPS, 9, "Jellybean"},
+ #endif
++#ifdef ENABLE_RGB_MATRIX_STARLIGHT_SMOOTH
++    {RGB_MATRIX_STARLIGHT_SMOOTH, 19, "Starlight"},
++#endif
++#ifdef ENABLE_RGB_MATRIX_PIXEL_FLOW
++    {RGB_MATRIX_PIXEL_FLOW, 21, "Pixel Flow"},
++#endif
+ #ifdef ENABLE_RGB_MATRIX_TYPING_HEATMAP
+     {RGB_MATRIX_TYPING_HEATMAP, 10, "Heatmap"},
+ #endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_REACTIVE_SIMPLE
++    {RGB_MATRIX_SOLID_REACTIVE_SIMPLE, 15, "Key Light"},
++#endif
++#ifdef ENABLE_RGB_MATRIX_SOLID_REACTIVE_MULTICROSS
++    {RGB_MATRIX_SOLID_REACTIVE_MULTICROSS, 16, "Cross"},
++#endif
++#ifdef ENABLE_RGB_MATRIX_MULTISPLASH
++    {RGB_MATRIX_MULTISPLASH, 17, "Splash"},
++#endif
++#ifdef ENABLE_RGB_MATRIX_DIGITAL_RAIN
++    {RGB_MATRIX_DIGITAL_RAIN, 20, "Digi Rain"},
++#endif
+ #if defined(RGB_MATRIX_CUSTOM_KB)
+     {RGB_MATRIX_CUSTOM_RAIN, 13, "Rain"},
+-    {RGB_MATRIX_CUSTOM_RAINFALL, 11, "Rain RGB"},
+     {RGB_MATRIX_CUSTOM_DRIFT, 12, "Drift"},
+ #endif
+ };
+ const uint8_t rgb_effects_n = sizeof rgb_effects / sizeof rgb_effects[0];
+ 
++/* Effects that became an option of another one (rgb_options.h). They keep their
++ * place in QMK's modes, which the EEPROM stores bare, and their ids, which
++ * profiles store: both lead to the one that took them over. */
++static uint8_t taken_over(uint8_t mode) {
++#ifdef ENABLE_RGB_MATRIX_SOLID_MULTISPLASH
++    if (mode == RGB_MATRIX_SOLID_MULTISPLASH) return RGB_MATRIX_MULTISPLASH;   /* 18, Ripple */
++#endif
++#ifdef RGB_MATRIX_CUSTOM_KB
++    if (mode == RGB_MATRIX_CUSTOM_RAINFALL) return RGB_MATRIX_CUSTOM_RAIN;     /* 11, Rain RGB */
++#endif
++    return mode;
++}
++uint8_t rgb_effect_current_id(uint8_t id) { return id == 18u ? 17u : id == 11u ? 13u : id; }
++
++uint8_t rgb_effect_id(uint8_t mode) {
++    mode = taken_over(mode);
++    for (uint8_t i = 0; i < rgb_effects_n; i++)
++        if (rgb_effects[i].mode == mode) return rgb_effects[i].id;
++    return 0;
++}
++
++/* The next effect in the menu's order, or the one before. */
++void rgb_effect_step(bool back) {
++    uint8_t mode = taken_over(rgb_matrix_get_mode()), i = 0;
++    while (i < rgb_effects_n && rgb_effects[i].mode != mode) i++;
++    if (i == rgb_effects_n) i = back ? 1 : rgb_effects_n - 1u;
++    i = back ? (i ? i - 1u : rgb_effects_n - 1u) : i + 1u < rgb_effects_n ? i + 1u : 0u;
++    rgb_matrix_mode(rgb_effects[i].mode);
++}
++
+ const char *rgb_effect_name(uint8_t mode) {
+     if (mode == RGB_MATRIX_NONE) return "Off";
+     for (uint8_t i = 0; i < rgb_effects_n; i++)
+@@ -110,11 +163,17 @@ uint8_t rgb_matrix_jellybean_sat(void) {
+  * state. A config change, so the Saturation keys, the menu and the settings
+  * window all take it; the first pass only records. */
+ void rgb_effects_task(void) {
++    uint8_t mode = rgb_matrix_get_mode();
++    if (taken_over(mode) != mode) rgb_matrix_mode(taken_over(mode));   /* from an older firmware, once */
+ #ifdef ENABLE_RGB_MATRIX_JELLYBEAN_RAINDROPS
+     static uint8_t last_s;
+     static bool    primed;
+     uint8_t        s = rgb_matrix_config.hsv.s;
+-    if (primed && s != last_s && rgb_matrix_get_mode() == RGB_MATRIX_JELLYBEAN_RAINDROPS && rgb_matrix_is_enabled())
++    bool           each = mode == RGB_MATRIX_JELLYBEAN_RAINDROPS;
++#ifdef ENABLE_RGB_MATRIX_PIXEL_FLOW
++    each |= mode == RGB_MATRIX_PIXEL_FLOW;   /* its lights keep theirs until they have walked off */
++#endif
++    if (primed && s != last_s && each && rgb_matrix_is_enabled())
+         rgb_matrix_reinit_effect();
+     last_s = s;
+     primed = true;
+diff --git a/keyboards/a_jazz/ak820pro/rgb_effects.h b/keyboards/a_jazz/ak820pro/rgb_effects.h
+index 37de50fc..b42da02f 100644
+--- a/keyboards/a_jazz/ak820pro/rgb_effects.h
++++ b/keyboards/a_jazz/ak820pro/rgb_effects.h
+@@ -6,6 +6,7 @@
+ // plans/CONFIG-MENU-P1-DESIGN.md), in the menu's order.
+ #pragma once
+ 
++#include <stdbool.h>
+ #include <stdint.h>
+ 
+ typedef struct {
+@@ -18,4 +19,7 @@ extern const rgb_effect_t rgb_effects[];
+ extern const uint8_t      rgb_effects_n;
+ 
+ const char *rgb_effect_name(uint8_t mode);
++uint8_t     rgb_effect_id(uint8_t mode);           /* 0 for a mode the table doesn't list */
++uint8_t     rgb_effect_current_id(uint8_t id);     /* for an id of an effect that became another's option: that one's */
++void        rgb_effect_step(bool back);            /* the Fn keys, in the menu's order */
+ void        rgb_effects_task(void);   /* every pass (12-10): Jellybean painted afresh at a saturation change */   /* "Off" for RGB_MATRIX_NONE; NULL for a mode the table doesn't list */
+diff --git a/keyboards/a_jazz/ak820pro/rgb_matrix_kb.inc b/keyboards/a_jazz/ak820pro/rgb_matrix_kb.inc
+index 300d092a..2907a4e7 100644
+--- a/keyboards/a_jazz/ak820pro/rgb_matrix_kb.inc
++++ b/keyboards/a_jazz/ak820pro/rgb_matrix_kb.inc
+@@ -16,8 +16,8 @@
+  * is the knob you actually want when the effect looks too sparse or too busy.
+  *
+  * Each drop falls from its own brightness, so not every key lights to the top.
+- * Two effects share it and differ only in colour: RAIN is the user's hue, RAINFALL
+- * a random hue per drop. Saturation is the user's on both.
++ * The colour is the user's hue or a random one per drop (rgb_options.h).
++ * Saturation is the user's on both.
+  *
+  * Cost: 2 bytes per LED (162 B here) and one qsub8 per LED per frame.
+  */
+@@ -73,38 +73,29 @@ static void rain_step(effect_params_t* params) {
+ 
+ static bool RAIN(effect_params_t* params) {
+     rain_step(params);
+-    RGB_MATRIX_USE_LIMITS(led_min, led_max);
+-    for (uint8_t i = led_min; i < led_max; i++) {
+-        RGB_MATRIX_TEST_LED_FLAGS();
+-        hsv_t hsv = {rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s, rainfall_v[i]};   /* as RAINFALL's, below */
+-        rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
+-        rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+-    }
+-    return rgb_matrix_check_finished_leds(led_max);
+-}
+-
+-static bool RAINFALL(effect_params_t* params) {
+-    rain_step(params);
++    const bool own = rgb_matrix_effect_colors() == RGB_COLORS_ONE;
+     RGB_MATRIX_USE_LIMITS(led_min, led_max);
+     for (uint8_t i = led_min; i < led_max; i++) {
+         RGB_MATRIX_TEST_LED_FLAGS();
+         /* The drop's own brightness, without the global value: the flush
+          * applies that (power.c's wrap keeps this v as the local one). */
+-        hsv_t hsv = {rainfall_h[i], rgb_matrix_config.hsv.s, rainfall_v[i]};
++        hsv_t hsv = {own ? rgb_matrix_config.hsv.h : rainfall_h[i], rgb_matrix_config.hsv.s, rainfall_v[i]};
+         rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
+         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+     }
+     return rgb_matrix_check_finished_leds(led_max);
+ }
+ 
++/* Now a choice of RAIN's; it keeps its place among the modes (rgb_effects.c). */
++static bool RAINFALL(effect_params_t* params) { return RAIN(params); }
++
+ #endif // RGB_MATRIX_CUSTOM_EFFECT_IMPLS
+ 
+ 
+-/* DRIFT -- a scrolling 2D value-noise field on a hand-picked colour ramp.
++/* DRIFT -- a scrolling 2D value-noise field.
+  *
+- * The noise controls POSITION ALONG A RAMP, never hue directly. Mapping a
+- * scalar onto hue is what makes every stock effect read as "RGB keyboard"; this
+- * one only ever wears colours that were chosen deliberately.
++ * The noise is the light, and the place in the colours: the owner's gradient
++ * (rgb_options.c starts with Drift's own dusk), all hues, or one.
+  *
+  * Value noise rather than Perlin: Perlin needs gradient vectors and dot
+  * products, value noise needs a table and three lerps, and at 81 sparse samples
+@@ -143,45 +134,6 @@ static const uint8_t drift_noise[256] = {
+     228, 148,  59, 186, 213, 195, 219, 211, 152, 199, 167,  14,  30, 220, 227,   4,
+ };
+ 
+-/* The ramp is authored in HSV, not RGB, SPECIFICALLY so hue and saturation can
+- * act on it: rotating an RGB ramp would need an RGB->HSV conversion per stop
+- * (which QMK does not provide), while in HSV a rotation is an add.
+- *
+- * Dark indigo -> violet -> slate -> warm grey, weighted dark on purpose:
+- * understated, not demo-pop. Each stop's v carries that dark weighting; the
+- * global value scales the whole thing on top, at the flush (rowisr.c).
+- *
+- * NINE entries with the last duplicated so the top ramp cell needs no clamp
+- * branch. */
+-static const hsv_t drift_ramp_hsv[9] = {
+-    {168, 255,   0}, {170, 255,   7}, {173, 250,  18}, {177, 245,  36},
+-    {181, 235,  60}, {186, 215,  88}, {192, 185, 118}, {200, 150, 150},
+-    {200, 150, 150},
+-};
+-
+-/* Derived palette, rebuilt only when hue or saturation actually changes -- the
+- * demoscene trick: keep the field, swap the palette. The per-LED path never
+- * does an HSV conversion. Built with hsv_to_rgb, not the board's
+- * rgb_matrix_hsv_to_rgb: the stops carry their own v, and these bytes are the
+- * chroma whose global value and cap the flush applies. */
+-static rgb_t  drift_ramp[9];
+-static uint8_t drift_pal_h = 0, drift_pal_s = 0;
+-static bool    drift_pal_valid = false;
+-
+-static void drift_build_palette(uint8_t h, uint8_t s) {
+-    for (uint8_t i = 0; i < 9; i++) {
+-        hsv_t c = drift_ramp_hsv[i];
+-        /* Hue ADDS, so the palette keeps its internal hue relationships and
+-         * rotates as a whole -- the stops stay a family instead of collapsing
+-         * to one colour. Saturation SCALES, so turning it down washes the
+-         * whole ramp toward grey rather than shifting it. */
+-        c.h = (uint8_t)(c.h + h);
+-        c.s = scale8(c.s, s);
+-        drift_ramp[i] = hsv_to_rgb(c);
+-    }
+-    drift_pal_h = h; drift_pal_s = s; drift_pal_valid = true;
+-}
+-
+ /* lerp with an EIGHT-bit fraction. int16_t so (b - a) may go negative.
+  *
+  * This was 4 bits, which is where the jerkiness came from: 4 bits is 16
+@@ -230,14 +182,7 @@ static bool DRIFT(effect_params_t* params) {
+      * 100% is ~7 s across, lively but not frantic. */
+     static uint32_t acc_x = 0, acc_y = 0;
+ 
+-    if (params->init && params->iter == 0) { acc_x = 0; acc_y = 0; drift_pal_valid = false; }   /* once a frame */
+-
+-    /* Rebuild the palette only on an actual change: 9 HSV conversions when the
+-     * knob moves, zero on every other frame. */
+-    if (!drift_pal_valid || drift_pal_h != rgb_matrix_config.hsv.h
+-                         || drift_pal_s != rgb_matrix_config.hsv.s) {
+-        drift_build_palette(rgb_matrix_config.hsv.h, rgb_matrix_config.hsv.s);
+-    }
++    if (params->init && params->iter == 0) { acc_x = 0; acc_y = 0; }   /* once a frame */
+ 
+     /* Advance ONCE per frame. LED_PROCESS_LIMIT splits a frame into chunks, and
+      * stepping per chunk would multiply the drift rate by the chunk count. */
+@@ -262,6 +207,8 @@ static bool DRIFT(effect_params_t* params) {
+      * looping. At 32 bits the wrap is 2^22 units, an exact multiple of 256, and
+      * at the slowest drift it is ~100 days away regardless. */
+ 
++    const bool    own   = rgb_matrix_effect_colors() == RGB_COLORS_ONE;
++    const uint8_t level = rgb_matrix_effect_level();
+     RGB_MATRIX_USE_LIMITS(led_min, led_max);
+     for (uint8_t i = led_min; i < led_max; i++) {
+         RGB_MATRIX_TEST_LED_FLAGS();
+@@ -285,26 +232,22 @@ static bool DRIFT(effect_params_t* params) {
+                                   drift_noise[(gy1 << 4) | gx1], fx);
+         uint8_t n   = drift_lerp8(top, bot, fy);
+ 
+-        /* Bias the field DARK. Bilinearly interpolated uniform noise clusters
+-         * hard around the middle -- measured, 62% of samples land in the top
+-         * four ramp stops and only 8% in the darkest two -- so a linear mapping
+-         * lights the whole board and reads as "lit, with blobs" rather than
+-         * "dark, with a few bright spots". Squaring flips that to 56% in the
+-         * darkest three. This is a gamma on the FIELD, not on brightness;
+-         * the global value still scales the result, at the flush. */
+-        n = scale8(n, n);
+-
+-        /* Ramp position, 5-bit fraction between adjacent stops. */
+-        uint8_t  idx  = n >> 5;
+-        uint8_t  frac = n & 31;
+-        const rgb_t *a = &drift_ramp[idx], *b = &drift_ramp[idx + 1];
++        /* Where in the colours: the noise clusters around its middle, so that
++         * middle half is spread over all of them. */
++        uint8_t at = n < 64 ? 0 : n >= 192 ? 255 : (uint8_t)((n - 64) * 2);
+ 
+-        uint8_t r  = (uint8_t)(a->r + (((int16_t)(b->r - a->r) * frac) >> 5));
+-        uint8_t g  = (uint8_t)(a->g + (((int16_t)(b->g - a->g) * frac) >> 5));
+-        uint8_t bl = (uint8_t)(a->b + (((int16_t)(b->b - a->b) * frac) >> 5));
++        /* Bias the field DARK: bilinearly interpolated uniform noise lights
++         * the whole board and reads as "lit, with blobs"; squared it reads as
++         * dark, with a few bright spots. The owner's level lifts the dark, up
++         * to three quarters, so the brightest still stand out: without it the
++         * board was a tenth as bright as under any other effect. */
++        n = scale8(n, n);
++        uint8_t lift = level - level / 4;
++        uint8_t v    = n + scale8(255 - n, lift);
+ 
+-        /* The chroma: the flush applies the global value, as on every effect. */
+-        rgb_matrix_set_color(i, r, g, bl);
++        hsv_t hsv = {own ? rgb_matrix_config.hsv.h : at, rgb_matrix_config.hsv.s, v};
++        rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
++        rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+     }
+     return rgb_matrix_check_finished_leds(led_max);
+ }
+diff --git a/keyboards/a_jazz/ak820pro/rgb_options.c b/keyboards/a_jazz/ak820pro/rgb_options.c
+new file mode 100644
+index 00000000..59ea8a26
+--- /dev/null
++++ b/keyboards/a_jazz/ak820pro/rgb_options.c
+@@ -0,0 +1,141 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/* The owner's choices for single effects: see rgb_options.h. */
++#include "rgb_options.h"
++
++#include <string.h>
++
++#include "quantum.h"
++#include "led_tables.h"
++#include <lib/lib8tion/lib8tion.h>
++#include "rgb_effects.h"
++#include "graphics/lcd_bus.h"
++
++enum { HEAD = 8, BODY = sizeof(light_options_t) };
++_Static_assert(BODY == 206, "the web app knows this layout (src/protocol/light-options.ts)");
++
++#define SUNSET {{18, 255}, {230, 255}, {160, 255}}
++#define HEAT   {{160, 255}, {230, 255}, {18, 255}}
++#define DUSK   {{168, 255}, {181, 235}, {200, 150}}
++static const light_options_t DEFAULTS = {
++    /* The keys the LED map calls modifiers. */
++    .second = {0xff, 0x3f, 0x00, 0x38, 0x00, 0x18, 0x00, 0x07, 0xe0, 0xfb, 0x01},
++    .count  = LIGHT_OPTIONS,
++    .of = {
++        {5, RGB_COLORS_RAINBOW, 0, 3, 0, 0, SUNSET},
++        {6, RGB_COLORS_RAINBOW, 0, 3, 0, 0, SUNSET},
++        {7, RGB_COLORS_RAINBOW, 0, 3, 0, 0, SUNSET},
++        {8, RGB_COLORS_RAINBOW, 0, 3, 0, 0, SUNSET},
++        {14, RGB_COLORS_RAINBOW, 0, 3, 0, 0, SUNSET},
++        {10, RGB_COLORS_RAINBOW, 0, 3, 0, 0, HEAT},
++        {17, RGB_COLORS_RAINBOW, 0, 3, 0, 0, SUNSET},
++        {20, RGB_COLORS_ONE, 0, 3, 0, 0, SUNSET},
++        {13, RGB_COLORS_ONE, 0, 3, 0, 0, SUNSET},
++        {12, RGB_COLORS_GRADIENT, 0, 3, 128, 0, DUSK},
++    },
++    .tabs = LIGHT_TABS,
++    .own  = {[0] = 1u << 0, [7] = 1u << 0, [9] = 1u << 2},   /* Esc, Enter, Space */
++    .pair = {
++        {{18, 255}, {160, 255}},    /* letters and digits */
++        {{0, 255}, {0, 0}},         /* WASD and arrows */
++        {{85, 255}, {195, 255}},    /* digits */
++        {{120, 255}, {230, 255}},   /* every other row */
++        {{36, 255}, {160, 255}},    /* the owner's own */
++    },
++};
++
++static light_options_t        stored;
++static const light_options_t *use = &DEFAULTS;
++static bool                   looked;
++
++/* The running effect's options, and its gradient as light. */
++static uint8_t               for_mode;   /* 0: none yet, look it up */
++static const light_option_t *now;
++static rgb_t                 light[LIGHT_STOPS];
++static bool                  mixed;
++
++void rgb_options_reload(void) { looked = false; }
++
++static bool good(void) {
++    if (stored.count != LIGHT_OPTIONS || stored.tabs != LIGHT_TABS || stored.tab >= LIGHT_TABS) return false;
++    for (uint8_t i = 0; i < LIGHT_OPTIONS; i++) {
++        const light_option_t *o = &stored.of[i];
++        if (o->id != DEFAULTS.of[i].id || o->colors > RGB_COLORS_GRADIENT || o->stops < 2u || o->stops > LIGHT_STOPS) return false;
++    }
++    return true;
++}
++
++void rgb_options_task(void) {
++    if (looked || flash_host_writing() || lcd_blit_busy() || flash_busy()) return;
++    looked = true;
++    uint8_t head[HEAD], crc[4];
++    flash_read_bytes(LIGHT_OPTIONS_BASE, head, sizeof head);
++    use = &DEFAULTS;
++    if (memcmp(head, "AKL1", 4) == 0 && head[4] == BODY) {
++        uint32_t want = ~flash_crc32_acc(0xFFFFFFFFu, LIGHT_OPTIONS_BASE, HEAD + BODY);
++        flash_read_bytes(LIGHT_OPTIONS_BASE + HEAD + BODY, crc, sizeof crc);
++        flash_read_bytes(LIGHT_OPTIONS_BASE + HEAD, (uint8_t *)&stored, BODY);
++        if (want == (crc[0] | (uint32_t)crc[1] << 8 | (uint32_t)crc[2] << 16 | (uint32_t)crc[3] << 24) && good()) use = &stored;
++    }
++    for_mode = 0;
++}
++
++bool rgb_options_read(uint8_t offset, uint8_t *out, uint8_t n) {
++    if (!looked) return false;
++    for (uint8_t i = 0; i < n; i++) out[i] = (uint16_t)offset + i < BODY ? ((const uint8_t *)use)[offset + i] : 0;
++    return true;
++}
++
++static const light_option_t *option(void) {
++    uint8_t mode = rgb_matrix_get_mode();
++    if (mode == for_mode) return now;
++    for_mode   = mode;
++    now        = NULL;
++    mixed      = false;
++    uint8_t id = rgb_effect_id(mode);
++    for (uint8_t i = 0; i < LIGHT_OPTIONS; i++)
++        if (use->of[i].id == id) now = &use->of[i];
++    return now;
++}
++
++/* What the effects ask (rgb_matrix.h). */
++
++uint8_t rgb_matrix_effect_colors(void) {
++    const light_option_t *o = option();
++    return o ? o->colors : RGB_COLORS_RAINBOW;
++}
++
++uint8_t rgb_matrix_effect_time(uint8_t time) {
++    const light_option_t *o = option();
++    return o && o->reverse ? (uint8_t)-time : time;
++}
++
++uint8_t rgb_matrix_effect_level(void) {
++    const light_option_t *o = option();
++    return o ? o->level : 0;
++}
++
++bool rgb_matrix_second_color(uint8_t led) { return use->second[led >> 3] >> (led & 7) & 1; }
++
++hsv_t rgb_matrix_two_colors(bool second, uint8_t v) {
++    const uint8_t *c = use->pair[use->tab][second];
++    return (hsv_t){c[0], c[1], v};
++}
++
++/* The gradient at a place, 0 to 255, at a brightness. The effects that go
++ * round come back to the first colour at its end; the others stop at the last. */
++rgb_t rgb_options_blend(uint8_t at, uint8_t v) {
++    const light_option_t *o = option();
++    if (!mixed) {
++        for (uint8_t i = 0; i < o->stops; i++) light[i] = hsv_to_rgb((hsv_t){o->stop[i][0], o->stop[i][1], 255});
++        mixed = true;
++    }
++    bool     round = o->id <= 8 || o->id == 14;
++    uint16_t place = (uint16_t)at * (round ? o->stops : o->stops - 1u);
++    uint8_t  i = place >> 8, f = place & 255;
++    rgb_t    a = light[i], b = light[i + 1u < o->stops ? i + 1u : 0u];
++    v = pgm_read_byte(&CIE1931_CURVE[v]);
++    a.r = scale8((uint8_t)(a.r + (((int16_t)(b.r - a.r) * f) >> 8)), v);
++    a.g = scale8((uint8_t)(a.g + (((int16_t)(b.g - a.g) * f) >> 8)), v);
++    a.b = scale8((uint8_t)(a.b + (((int16_t)(b.b - a.b) * f) >> 8)), v);
++    return a;
++}
+diff --git a/keyboards/a_jazz/ak820pro/rgb_options.h b/keyboards/a_jazz/ak820pro/rgb_options.h
+new file mode 100644
+index 00000000..a8a8c99c
+--- /dev/null
++++ b/keyboards/a_jazz/ak820pro/rgb_options.h
+@@ -0,0 +1,52 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#include "color.h"
++
++/* What the owner chose for single effects in the web app: their colours, the
++ * way they move, and Alphas/Mods' two colours and the keys of each. One set,
++ * shared by all profiles, since a profile's record has no room left. They live
++ * in the one free sector between the macros and the GIFs' pictures; without a
++ * good record there the defaults count.
++ *
++ *   0  "AKL1"
++ *   4  length of the body (u8), 0, 0, 0
++ *   8  the body, light_options_t as it is
++ *   8 + length  CRC32 of all that, little-endian */
++#define LIGHT_OPTIONS_BASE 0x0547000u
++#define LIGHT_STOPS        5u
++
++typedef struct {
++    uint8_t id;        /* the effect's stable id (rgb_effects.c) */
++    uint8_t colors;    /* RGB_COLORS_* (rgb_matrix.h) */
++    uint8_t reverse;
++    uint8_t stops;     /* colours in the gradient, 2 to LIGHT_STOPS */
++    uint8_t level;     /* Drift: how much light its dark parts keep */
++    uint8_t zero;
++    uint8_t stop[LIGHT_STOPS][2];   /* hue, saturation */
++} light_option_t;
++
++#define LIGHT_OPTIONS 10u
++#define LIGHT_TABS    5u
++typedef struct {
++    uint8_t        second[11];   /* a bit for each LED: Alphas/Mods' second colour */
++    uint8_t        count;
++    light_option_t of[LIGHT_OPTIONS];
++    /* The app has a tab for each set of keys, with two colours of its own. The
++     * keys of the tab in use are in second[]; the rest is kept for the app. */
++    uint8_t        tabs;         /* LIGHT_TABS */
++    uint8_t        tab;          /* the one in use */
++    uint8_t        own[11];      /* the last tab: its first colour's keys */
++    uint8_t        zero;
++    uint8_t        pair[LIGHT_TABS][2][2];   /* first and second colour: hue, saturation */
++} light_options_t;
++
++void rgb_options_task(void);     /* every pass */
++void rgb_options_reload(void);   /* the memory may have changed: look again */
++/* power.c: the running effect's gradient at a place, 0 to 255, at a brightness. */
++rgb_t rgb_options_blend(uint8_t at, uint8_t v);
++/* For the web app: n bytes of the body in use, zeros past its end. False while it is being looked at. */
++bool rgb_options_read(uint8_t offset, uint8_t *out, uint8_t n);
 diff --git a/keyboards/a_jazz/ak820pro/rules.mk b/keyboards/a_jazz/ak820pro/rules.mk
-index bbc19b9b..7e5d6395 100644
+index bbc19b9b..fe07c9bf 100644
 --- a/keyboards/a_jazz/ak820pro/rules.mk
 +++ b/keyboards/a_jazz/ak820pro/rules.mk
 @@ -30,6 +30,7 @@ SRC += lockchan_media.c   # what a committed frame means (pure logic)
@@ -6494,7 +7336,7 @@ index bbc19b9b..7e5d6395 100644
  SRC += graphics/playback.c   # the playback readout's state (pure logic)
  SRC += graphics/batt_text.c  # the battery readout's text, percent or hours (pure logic; the menu's P4)
  SRC += graphics/text_fit.c   # the song text's budgets and cut, per face (pure logic; plans/MENU-8X16-PLAN.md B6)
-@@ -41,6 +42,7 @@ SRC += fault.c      # HardFault / unhandled-vector / halt: terminal records
+@@ -41,9 +42,11 @@ SRC += fault.c      # HardFault / unhandled-vector / halt: terminal records
  SRC += health.c     # unified health counters; raw HID channel 0x13
  SRC += kb_eeconfig.c # owner of the persisted kb datablock
  SRC += bt_ui.c      # wireless slider, BT slot keys, hold-to-pair
@@ -6502,6 +7344,10 @@ index bbc19b9b..7e5d6395 100644
  SRC += consumer_mod.c # modified-consumer endpoint-ordering sequencer
  SRC += param_overlay.c # RGB hold-to-repeat + parameter readout overlay
  SRC += rgb_effects.c  # the enabled effects' names, for the readout and the menu (P1b)
++SRC += rgb_options.c  # the owner's choices for single effects, from the screen's flash
+ SRC += rgb_speed.c    # the effects' speed curves (pure logic; rgb_effects.c has the hooks)
+ SRC += indicators.c  # Caps/WinLock/Charging PWM, 20 kHz tick, lock states
+ SRC += battery.c     # VDD from the SN32 ADC (AIN16 against VDD)
 diff --git a/keyboards/a_jazz/ak820pro/via.json b/keyboards/a_jazz/ak820pro/via.json
 index bc8384c7..ccd379f0 100644
 --- a/keyboards/a_jazz/ak820pro/via.json
@@ -6523,3 +7369,349 @@ index bc8384c7..ccd379f0 100644
      }
    ]
  }
+diff --git a/quantum/rgb_matrix/animations/alpha_mods_anim.h b/quantum/rgb_matrix/animations/alpha_mods_anim.h
+index 2f76feb0..f4b39b9d 100644
+--- a/quantum/rgb_matrix/animations/alpha_mods_anim.h
++++ b/quantum/rgb_matrix/animations/alpha_mods_anim.h
+@@ -6,14 +6,12 @@ RGB_MATRIX_EFFECT(ALPHAS_MODS)
+ bool ALPHAS_MODS(effect_params_t* params) {
+     RGB_MATRIX_USE_LIMITS(led_min, led_max);
+ 
+-    hsv_t hsv  = rgb_matrix_config.hsv;
+-    rgb_t rgb1 = rgb_matrix_hsv_to_rgb(hsv);
+-    hsv.h += rgb_matrix_config.speed;
+-    rgb_t rgb2 = rgb_matrix_hsv_to_rgb(hsv);
++    rgb_t rgb1 = rgb_matrix_hsv_to_rgb(rgb_matrix_two_colors(false, rgb_matrix_config.hsv.v));
++    rgb_t rgb2 = rgb_matrix_hsv_to_rgb(rgb_matrix_two_colors(true, rgb_matrix_config.hsv.v));
+ 
+     for (uint8_t i = led_min; i < led_max; i++) {
+         RGB_MATRIX_TEST_LED_FLAGS();
+-        if (HAS_FLAGS(g_led_config.flags[i], LED_FLAG_MODIFIER)) {
++        if (rgb_matrix_second_color(i)) {
+             rgb_matrix_set_color(i, rgb2.r, rgb2.g, rgb2.b);
+         } else {
+             rgb_matrix_set_color(i, rgb1.r, rgb1.g, rgb1.b);
+diff --git a/quantum/rgb_matrix/animations/digital_rain_anim.h b/quantum/rgb_matrix/animations/digital_rain_anim.h
+index 7d3b22f6..46d8f00c 100644
+--- a/quantum/rgb_matrix/animations/digital_rain_anim.h
++++ b/quantum/rgb_matrix/animations/digital_rain_anim.h
+@@ -9,14 +9,13 @@ RGB_MATRIX_EFFECT(DIGITAL_RAIN)
+ 
+ bool DIGITAL_RAIN(effect_params_t* params) {
+     // algorithm ported from https://github.com/tremby/Kaleidoscope-LEDEffect-DigitalRain
+-    const uint8_t drop_ticks           = 28;
+-    const uint8_t pure_green_intensity = (((uint16_t)rgb_matrix_config.hsv.v) * 3) >> 2;
+-    const uint8_t max_brightness_boost = (((uint16_t)rgb_matrix_config.hsv.v) * 3) >> 2;
+-    const uint8_t max_intensity        = rgb_matrix_config.hsv.v;
+-    const uint8_t decay_ticks          = 0xff / max_intensity;
++    // Here in any colour, and at a speed: upstream's 28 frames a row at the middle.
++    const uint8_t drop_ticks = 4 + (uint16_t)(255 - rgb_matrix_config.speed) * 49 / 255;
++    const uint8_t pure       = 191;   // up to here the colour, above it on the way to white
++    const uint8_t bright     = 255;
+ 
+-    static uint8_t drop  = 0;
+-    static uint8_t decay = 0;
++    static uint8_t drop     = 0;
++    static uint8_t decay_q4 = 0;
+ 
+     if (params->init) {
+         rgb_matrix_set_color_all(0, 0, 0);
+@@ -24,54 +23,50 @@ bool DIGITAL_RAIN(effect_params_t* params) {
+         drop = 0;
+     }
+ 
+-    decay++;
++    // The tail is as long at every speed: one step a frame at 28 frames a row.
++    uint16_t fade = decay_q4 + 448 / drop_ticks;
++    decay_q4      = fade & 15;
++    fade >>= 4;
+     for (uint8_t col = 0; col < MATRIX_COLS; col++) {
++        hsv_t hsv = RGB_MATRIX_EFFECT_HSV;
++        if (rgb_matrix_effect_colors() != RGB_COLORS_ONE) hsv.h = col * 18;   // from the left to the right
++        const rgb_t c = rgb_matrix_hsv_to_rgb(hsv);
+         for (uint8_t row = 0; row < MATRIX_ROWS; row++) {
++            uint8_t* light = &g_rgb_frame_buffer[row][col];
+             if (row == 0 && drop == 0 && rand() < RAND_MAX / RGB_DIGITAL_RAIN_DROPS) {
+                 // top row, pixels have just fallen and we're
+                 // making a new rain drop in this column
+-                g_rgb_frame_buffer[row][col] = max_intensity;
+-            } else if (g_rgb_frame_buffer[row][col] > 0 && g_rgb_frame_buffer[row][col] < max_intensity) {
+-                // neither fully bright nor dark, decay it
+-                if (decay == decay_ticks) {
+-                    g_rgb_frame_buffer[row][col]--;
+-                }
++                *light = bright;
++            } else if (*light < bright) {
++                *light = qsub8(*light, fade);
+             }
+-            // set the pixel colour
+             uint8_t led[LED_HITS_TO_REMEMBER];
+-            uint8_t led_count = rgb_matrix_map_row_column_to_led(row, col, led);
+-
+-            // TODO: multiple leds are supported mapped to the same row/column
+-            if (led_count > 0) {
+-                if (g_rgb_frame_buffer[row][col] > pure_green_intensity) {
+-                    const uint8_t boost = (uint8_t)((uint16_t)max_brightness_boost * (g_rgb_frame_buffer[row][col] - pure_green_intensity) / (max_intensity - pure_green_intensity));
+-                    rgb_matrix_set_color(led[0], boost, max_intensity, boost);
+-                } else {
+-                    const uint8_t green = (uint8_t)((uint16_t)max_intensity * g_rgb_frame_buffer[row][col] / pure_green_intensity);
+-                    rgb_matrix_set_color(led[0], 0, green, 0);
+-                }
++            if (!rgb_matrix_map_row_column_to_led(row, col, led)) continue;
++            if (*light > pure) {
++                const uint8_t white = (uint16_t)pure * (*light - pure) / (bright - pure);
++                rgb_matrix_set_color(led[0], c.r + scale8(255 - c.r, white), c.g + scale8(255 - c.g, white), c.b + scale8(255 - c.b, white));
++            } else {
++                const uint8_t level = (uint16_t)bright * *light / pure;
++                rgb_matrix_set_color(led[0], scale8(c.r, level), scale8(c.g, level), scale8(c.b, level));
+             }
+         }
+     }
+-    if (decay == decay_ticks) {
+-        decay = 0;
+-    }
+ 
+     if (++drop > drop_ticks) {
+         // reset drop timer
+         drop = 0;
+         for (uint8_t row = MATRIX_ROWS - 1; row > 0; row--) {
+             for (uint8_t col = 0; col < MATRIX_COLS; col++) {
+-                // if ths is on the bottom row and bright allow decay
+-                if (row == MATRIX_ROWS - 1 && g_rgb_frame_buffer[row][col] == max_intensity) {
++                // if this is on the bottom row and bright allow decay
++                if (row == MATRIX_ROWS - 1 && g_rgb_frame_buffer[row][col] == bright) {
+                     g_rgb_frame_buffer[row][col]--;
+                 }
+                 // check if the pixel above is bright
+-                if (g_rgb_frame_buffer[row - 1][col] >= max_intensity) { // Note: can be larger than max_intensity if val was recently decreased
++                if (g_rgb_frame_buffer[row - 1][col] == bright) {
+                     // allow old bright pixel to decay
+-                    g_rgb_frame_buffer[row - 1][col] = max_intensity - 1;
++                    g_rgb_frame_buffer[row - 1][col] = bright - 1;
+                     // make this pixel bright
+-                    g_rgb_frame_buffer[row][col] = max_intensity;
++                    g_rgb_frame_buffer[row][col] = bright;
+                 }
+             }
+         }
+diff --git a/quantum/rgb_matrix/animations/pixel_flow_anim.h b/quantum/rgb_matrix/animations/pixel_flow_anim.h
+index 44b4b5c4..6fa36268 100644
+--- a/quantum/rgb_matrix/animations/pixel_flow_anim.h
++++ b/quantum/rgb_matrix/animations/pixel_flow_anim.h
+@@ -10,7 +10,7 @@ static bool PIXEL_FLOW(effect_params_t* params) {
+     static rgb_t led[RGB_MATRIX_LED_COUNT];
+ 
+     static uint32_t wait_timer = 0;
+-    if (wait_timer > g_rgb_timer) {
++    if (!params->init && wait_timer > g_rgb_timer) {
+         return false;
+     }
+ 
+@@ -22,7 +22,7 @@ static bool PIXEL_FLOW(effect_params_t* params) {
+         // Clear LEDs and fill the state array
+         rgb_matrix_set_color_all(0, 0, 0);
+         for (uint8_t j = 0; j < RGB_MATRIX_LED_COUNT; ++j) {
+-            led[j] = (random8() & 2) ? (rgb_t){0, 0, 0} : rgb_matrix_hsv_to_rgb((hsv_t){random8(), random8_min_max(127, 255), rgb_matrix_config.hsv.v});
++            led[j] = (random8() & 2) ? (rgb_t){0, 0, 0} : rgb_matrix_hsv_to_rgb((hsv_t){random8(), rgb_matrix_jellybean_sat(), rgb_matrix_config.hsv.v});
+         }
+     }
+ 
+@@ -39,7 +39,7 @@ static bool PIXEL_FLOW(effect_params_t* params) {
+             led[j] = led[j + 1];
+         }
+         // Fill last LED
+-        led[led_max - 1] = (random8() & 2) ? (rgb_t){0, 0, 0} : rgb_matrix_hsv_to_rgb((hsv_t){random8(), random8_min_max(127, 255), rgb_matrix_config.hsv.v});
++        led[led_max - 1] = (random8() & 2) ? (rgb_t){0, 0, 0} : rgb_matrix_hsv_to_rgb((hsv_t){random8(), rgb_matrix_jellybean_sat(), rgb_matrix_config.hsv.v});
+         // Set pulse timer
+         wait_timer = g_rgb_timer + interval();
+     }
+diff --git a/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy.h b/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy.h
+index d43f1c0d..c3fef08a 100644
+--- a/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy.h
++++ b/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy.h
+@@ -5,12 +5,12 @@ typedef hsv_t (*dx_dy_f)(hsv_t hsv, int16_t dx, int16_t dy, uint8_t time);
+ bool effect_runner_dx_dy(effect_params_t* params, dx_dy_f effect_func) {
+     RGB_MATRIX_USE_LIMITS(led_min, led_max);
+ 
+-    uint8_t time = scale16by8(g_rgb_timer, rgb_matrix_config.speed / 2);
++    uint8_t time = rgb_matrix_effect_time(scale16by8(g_rgb_timer, rgb_matrix_config.speed / 2));
+     for (uint8_t i = led_min; i < led_max; i++) {
+         RGB_MATRIX_TEST_LED_FLAGS();
+         int16_t dx  = g_led_config.point[i].x - k_rgb_matrix_center.x;
+         int16_t dy  = g_led_config.point[i].y - k_rgb_matrix_center.y;
+-        rgb_t   rgb = rgb_matrix_hsv_to_rgb(effect_func(rgb_matrix_config.hsv, dx, dy, time));
++        rgb_t   rgb = rgb_matrix_hsv_to_rgb(effect_func(RGB_MATRIX_EFFECT_HSV, dx, dy, time));
+         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+     }
+     return rgb_matrix_check_finished_leds(led_max);
+diff --git a/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy_dist.h b/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy_dist.h
+index 29fa42a0..4bb0752d 100644
+--- a/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy_dist.h
++++ b/quantum/rgb_matrix/animations/runners/effect_runner_dx_dy_dist.h
+@@ -5,13 +5,13 @@ typedef hsv_t (*dx_dy_dist_f)(hsv_t hsv, int16_t dx, int16_t dy, uint8_t dist, u
+ bool effect_runner_dx_dy_dist(effect_params_t* params, dx_dy_dist_f effect_func) {
+     RGB_MATRIX_USE_LIMITS(led_min, led_max);
+ 
+-    uint8_t time = scale16by8(g_rgb_timer, rgb_matrix_config.speed / 2);
++    uint8_t time = rgb_matrix_effect_time(scale16by8(g_rgb_timer, rgb_matrix_config.speed / 2));
+     for (uint8_t i = led_min; i < led_max; i++) {
+         RGB_MATRIX_TEST_LED_FLAGS();
+         int16_t dx   = g_led_config.point[i].x - k_rgb_matrix_center.x;
+         int16_t dy   = g_led_config.point[i].y - k_rgb_matrix_center.y;
+         uint8_t dist = sqrt16(dx * dx + dy * dy);
+-        rgb_t   rgb  = rgb_matrix_hsv_to_rgb(effect_func(rgb_matrix_config.hsv, dx, dy, dist, time));
++        rgb_t   rgb  = rgb_matrix_hsv_to_rgb(effect_func(RGB_MATRIX_EFFECT_HSV, dx, dy, dist, time));
+         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+     }
+     return rgb_matrix_check_finished_leds(led_max);
+diff --git a/quantum/rgb_matrix/animations/runners/effect_runner_i.h b/quantum/rgb_matrix/animations/runners/effect_runner_i.h
+index 864f67cf..3ca59b3a 100644
+--- a/quantum/rgb_matrix/animations/runners/effect_runner_i.h
++++ b/quantum/rgb_matrix/animations/runners/effect_runner_i.h
+@@ -5,10 +5,10 @@ typedef hsv_t (*i_f)(hsv_t hsv, uint8_t i, uint8_t time);
+ bool effect_runner_i(effect_params_t* params, i_f effect_func) {
+     RGB_MATRIX_USE_LIMITS(led_min, led_max);
+ 
+-    uint8_t time = rgb_matrix_runner_i_time();   /* weak: upstream's scale16by8(g_rgb_timer, speed / 4 + 1) */
++    uint8_t time = rgb_matrix_effect_time(rgb_matrix_runner_i_time());   /* weak: upstream's scale16by8(g_rgb_timer, speed / 4 + 1) */
+     for (uint8_t i = led_min; i < led_max; i++) {
+         RGB_MATRIX_TEST_LED_FLAGS();
+-        rgb_t rgb = rgb_matrix_hsv_to_rgb(effect_func(rgb_matrix_config.hsv, i, time));
++        rgb_t rgb = rgb_matrix_hsv_to_rgb(effect_func(RGB_MATRIX_EFFECT_HSV, i, time));
+         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+     }
+     return rgb_matrix_check_finished_leds(led_max);
+diff --git a/quantum/rgb_matrix/animations/runners/effect_runner_reactive.h b/quantum/rgb_matrix/animations/runners/effect_runner_reactive.h
+index 958db170..699d733f 100644
+--- a/quantum/rgb_matrix/animations/runners/effect_runner_reactive.h
++++ b/quantum/rgb_matrix/animations/runners/effect_runner_reactive.h
+@@ -20,7 +20,7 @@ bool effect_runner_reactive(effect_params_t* params, reactive_f effect_func) {
+         }
+ 
+         uint16_t offset = scale16by8(tick, qadd8(rgb_matrix_config.speed, 1));
+-        rgb_t    rgb    = rgb_matrix_hsv_to_rgb(effect_func(rgb_matrix_config.hsv, offset));
++        rgb_t    rgb    = rgb_matrix_hsv_to_rgb(effect_func(RGB_MATRIX_EFFECT_HSV, offset));
+         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+     }
+     return rgb_matrix_check_finished_leds(led_max);
+diff --git a/quantum/rgb_matrix/animations/runners/effect_runner_reactive_splash.h b/quantum/rgb_matrix/animations/runners/effect_runner_reactive_splash.h
+index 2e184914..c04a4a97 100644
+--- a/quantum/rgb_matrix/animations/runners/effect_runner_reactive_splash.h
++++ b/quantum/rgb_matrix/animations/runners/effect_runner_reactive_splash.h
+@@ -10,7 +10,7 @@ bool effect_runner_reactive_splash(uint8_t start, effect_params_t* params, react
+     uint8_t count = g_last_hit_tracker.count;
+     for (uint8_t i = led_min; i < led_max; i++) {
+         RGB_MATRIX_TEST_LED_FLAGS();
+-        hsv_t hsv = rgb_matrix_config.hsv;
++        hsv_t hsv = RGB_MATRIX_EFFECT_HSV;
+         hsv.v     = 0;
+         for (uint8_t j = start; j < count; j++) {
+             int16_t  dx   = g_led_config.point[i].x - g_last_hit_tracker.x[j];
+@@ -19,7 +19,7 @@ bool effect_runner_reactive_splash(uint8_t start, effect_params_t* params, react
+             uint16_t tick = scale16by8(g_last_hit_tracker.tick[j], qadd8(rgb_matrix_config.speed, 1));
+             hsv           = effect_func(hsv, dx, dy, dist, tick);
+         }
+-        hsv.v     = scale8(hsv.v, rgb_matrix_config.hsv.v);
++        hsv.v     = scale8(hsv.v, RGB_MATRIX_EFFECT_HSV.v);
+         rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
+         rgb_matrix_set_color(i, rgb.r, rgb.g, rgb.b);
+     }
+diff --git a/quantum/rgb_matrix/animations/runners/rgb_matrix_runners.inc b/quantum/rgb_matrix/animations/runners/rgb_matrix_runners.inc
+index c09022bb..f839fab5 100644
+--- a/quantum/rgb_matrix/animations/runners/rgb_matrix_runners.inc
++++ b/quantum/rgb_matrix/animations/runners/rgb_matrix_runners.inc
+@@ -1,3 +1,8 @@
++// The colour an effect starts from. A board that applies the global value later,
++// after the render, defines this with the value at 255 (as RGB_MATRIX_TYPING_HEATMAP_VAL).
++#ifndef RGB_MATRIX_EFFECT_HSV
++#    define RGB_MATRIX_EFFECT_HSV rgb_matrix_config.hsv
++#endif
+ #include "effect_runner_dx_dy_dist.h"
+ #include "effect_runner_dx_dy.h"
+ #include "effect_runner_i.h"
+diff --git a/quantum/rgb_matrix/animations/solid_splash_anim.h b/quantum/rgb_matrix/animations/solid_splash_anim.h
+index 839ab05b..d54f5762 100644
+--- a/quantum/rgb_matrix/animations/solid_splash_anim.h
++++ b/quantum/rgb_matrix/animations/solid_splash_anim.h
+@@ -11,22 +11,15 @@ RGB_MATRIX_EFFECT(SOLID_MULTISPLASH)
+ 
+ #        ifdef RGB_MATRIX_CUSTOM_EFFECT_IMPLS
+ 
+-hsv_t SOLID_SPLASH_math(hsv_t hsv, int16_t dx, int16_t dy, uint8_t dist, uint16_t tick) {
+-    uint16_t effect = tick - dist;
+-    if (effect > 255) effect = 255;
+-    hsv.v = qadd8(hsv.v, 255 - effect);
+-    return hsv;
+-}
+-
+ #            ifdef ENABLE_RGB_MATRIX_SOLID_SPLASH
+ bool SOLID_SPLASH(effect_params_t* params) {
+-    return effect_runner_reactive_splash(qsub8(g_last_hit_tracker.count, 1), params, &SOLID_SPLASH_math);
++    return effect_runner_reactive_splash(qsub8(g_last_hit_tracker.count, 1), params, &SPLASH_math);
+ }
+ #            endif
+ 
+ #            ifdef ENABLE_RGB_MATRIX_SOLID_MULTISPLASH
+ bool SOLID_MULTISPLASH(effect_params_t* params) {
+-    return effect_runner_reactive_splash(0, params, &SOLID_SPLASH_math);
++    return effect_runner_reactive_splash(0, params, &SPLASH_math);
+ }
+ #            endif
+ 
+diff --git a/quantum/rgb_matrix/animations/splash_anim.h b/quantum/rgb_matrix/animations/splash_anim.h
+index a28cadb9..dcfb53d3 100644
+--- a/quantum/rgb_matrix/animations/splash_anim.h
++++ b/quantum/rgb_matrix/animations/splash_anim.h
+@@ -14,7 +14,12 @@ RGB_MATRIX_EFFECT(MULTISPLASH)
+ hsv_t SPLASH_math(hsv_t hsv, int16_t dx, int16_t dy, uint8_t dist, uint16_t tick) {
+     uint16_t effect = tick - dist;
+     if (effect > 255) effect = 255;
+-    hsv.h += effect;
++    switch (rgb_matrix_effect_colors()) {
++        case RGB_COLORS_RAINBOW: hsv.h += effect; break;
++        case RGB_COLORS_GRADIENT:   // the place behind the nearest wave
++            if (!hsv.v || effect < hsv.h) hsv.h = effect;
++            break;
++    }
+     hsv.v = qadd8(hsv.v, 255 - effect);
+     return hsv;
+ }
+diff --git a/quantum/rgb_matrix/animations/typing_heatmap_anim.h b/quantum/rgb_matrix/animations/typing_heatmap_anim.h
+index eb878d6f..4363de9b 100644
+--- a/quantum/rgb_matrix/animations/typing_heatmap_anim.h
++++ b/quantum/rgb_matrix/animations/typing_heatmap_anim.h
+@@ -89,6 +89,13 @@ bool TYPING_HEATMAP(effect_params_t* params) {
+                 if (!HAS_ANY_FLAGS(g_led_config.flags[g_led_config.matrix_co[row][col]], params->flags)) continue;
+ 
+                 hsv_t hsv = {170 - qsub8(val, 85), rgb_matrix_config.hsv.s, scale8((qadd8(170, val) - 170) * 3, RGB_MATRIX_TYPING_HEATMAP_VAL)};
++                switch (rgb_matrix_effect_colors()) {
++                    case RGB_COLORS_ONE:   // heat is brightness alone, so it goes on past the first presses
++                        hsv.h = rgb_matrix_config.hsv.h;
++                        hsv.v = val < 64 ? val * 3 : 192 + (val - 64) / 3;
++                        break;
++                    case RGB_COLORS_GRADIENT: hsv.h = (uint16_t)qsub8(val, 85) * 3 / 2; break;
++                }
+                 rgb_t rgb = rgb_matrix_hsv_to_rgb(hsv);
+                 rgb_matrix_set_color(g_led_config.matrix_co[row][col], rgb.r, rgb.g, rgb.b);
+ 
+diff --git a/quantum/rgb_matrix/rgb_matrix.h b/quantum/rgb_matrix/rgb_matrix.h
+index 9e4017a5..966966b5 100644
+--- a/quantum/rgb_matrix/rgb_matrix.h
++++ b/quantum/rgb_matrix/rgb_matrix.h
+@@ -203,6 +203,16 @@ uint8_t rgb_matrix_runner_i_time(void);
+ bool    rgb_matrix_jellybean_drop(void);
+ /* And a drop's saturation (called for each one); upstream's, random from 127. */
+ uint8_t rgb_matrix_jellybean_sat(void);
++/* What the owner chose for the running effect (rgb_options.c): its colours,
++ * which way its time runs, Drift's light, and Alphas/Mods' colours. In a
++ * gradient a hue is a place in it, which rgb_matrix_hsv_to_rgb turns into the
++ * colour there. */
++enum { RGB_COLORS_RAINBOW, RGB_COLORS_ONE, RGB_COLORS_GRADIENT };
++uint8_t rgb_matrix_effect_colors(void);
++uint8_t rgb_matrix_effect_time(uint8_t time);
++uint8_t rgb_matrix_effect_level(void);
++bool    rgb_matrix_second_color(uint8_t led);
++hsv_t   rgb_matrix_two_colors(bool second, uint8_t v);
+ uint8_t     rgb_matrix_get_mode(void);
+ void        rgb_matrix_step(void);
+ void        rgb_matrix_step_noeeprom(void);

@@ -1,24 +1,39 @@
 import type { App, PageView } from '../app.ts';
 import { $ } from '../ui/dom.ts';
-import { answerTo, FAQ, matches } from '../ui/faq.ts';
+import type { TextKey } from '../ui/i18n.ts';
+import { answerTo, FAQ, matches, STEPS } from '../ui/faq.ts';
 
 /** Questions and answers. The only page that works without a keyboard. */
 export function faqPage(app: App): PageView {
   const search = $<HTMLInputElement>('faq-search');
   let drawn = '';
 
-  const groups = FAQ.map(({ title, items }) => {
+  const groups = FAQ.map(({ title, icon, items }) => {
     const box = document.createElement('section');
-    box.className = 'panel faq';
+    box.className = 'panel info faq';
+    const head = document.createElement('header');
+    head.className = 'head';
+    head.innerHTML = `<span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-${icon}" /></svg></span>`;
     const heading = document.createElement('h2');
+    head.append(heading);
     const entries = items.map((question) => {
       const entry = document.createElement('details');
       const summary = document.createElement('summary');
       const answer = document.createElement('p');
+      const texts: { el: HTMLElement; key: TextKey }[] = [{ el: answer, key: answerTo(question) }];
       entry.append(summary, answer);
-      return { question, entry, summary, answer };
+      const more = STEPS[question];
+      if (more) {
+        const list = document.createElement('ol');
+        const steps = more.steps.map((key) => ({ el: document.createElement('li'), key }));
+        list.append(...steps.map(({ el }) => el));
+        const note = { el: document.createElement('p'), key: more.note };
+        entry.append(list, note.el);
+        texts.push(...steps, note);
+      }
+      return { question, entry, summary, texts };
     });
-    box.append(heading, ...entries.map(({ entry }) => entry));
+    box.append(head, ...entries.map(({ entry }) => entry));
     return { title, box, heading, entries };
   });
   $('faq-list').append(...groups.map(({ box }) => box));
@@ -28,8 +43,8 @@ export function faqPage(app: App): PageView {
     let found = 0;
     for (const { box, entries } of groups) {
       let here = 0;
-      for (const { entry, summary, answer } of entries) {
-        entry.hidden = !matches(wanted, summary.textContent!, answer.textContent!);
+      for (const { entry, summary, texts } of entries) {
+        entry.hidden = !matches(wanted, summary.textContent!, ...texts.map(({ el }) => el.textContent!));
         if (!entry.hidden) here++;
       }
       box.hidden = here === 0;
@@ -47,9 +62,9 @@ export function faqPage(app: App): PageView {
       drawn = now;
       for (const { title, heading, entries } of groups) {
         heading.textContent = app.t(title);
-        for (const { question, summary, answer } of entries) {
+        for (const { question, summary, texts } of entries) {
           summary.textContent = app.t(question);
-          answer.textContent = app.t(answerTo(question));
+          for (const { el, key } of texts) el.textContent = app.t(key);
         }
       }
       filter();

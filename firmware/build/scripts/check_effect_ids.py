@@ -39,7 +39,21 @@ REFERENCE = {
     "CUSTOM_RAINFALL": 11,
     "CUSTOM_DRIFT": 12,
     "CUSTOM_RAIN": 13,
+    "CYCLE_OUT_IN": 14,
+    "SOLID_REACTIVE_SIMPLE": 15,
+    "SOLID_REACTIVE_MULTICROSS": 16,
+    "MULTISPLASH": 17,
+    "SOLID_MULTISPLASH": 18,
+    "STARLIGHT_SMOOTH": 19,
+    "DIGITAL_RAIN": 20,
+    "PIXEL_FLOW": 21,
+    "BAND_VAL": 22,
 }
+
+
+# Effects that became an option of another one: their ids stay taken, and rgb_effects.c's
+# rgb_effect_current_id() leads a profile that stores one to the effect that has it now.
+MERGED = {"SOLID_MULTISPLASH": "MULTISPLASH", "CUSTOM_RAINFALL": "CUSTOM_RAIN"}
 
 
 def predates(name):
@@ -77,7 +91,11 @@ def main():
             errors.append(f"{name}'s id {i} is reused by {seen[i]}")
     names = dict(rows)
     for name in REFERENCE:
-        if name not in names and not predates(name):
+        if name in MERGED:
+            src = open(os.path.join(KB, "rgb_effects.c"), encoding="utf-8").read()
+            if name in names or f"id == {REFERENCE[name]}u ? {REFERENCE[MERGED[name]]}u" not in src:
+                errors.append(f"{name} was merged into {MERGED[name]}: rgb_effect_current_id() must say so")
+        elif name not in names and not predates(name):
             errors.append(f"{name} was removed from rgb_effects[]: keep its entry, #ifdef'd on its enable")
     if errors:
         sys.exit("check_effect_ids: FAIL -- " + "; ".join(errors) +

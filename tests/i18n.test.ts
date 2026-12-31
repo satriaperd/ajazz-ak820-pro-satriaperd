@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { macroName, typable } from '../src/protocol/board-macros.ts';
 import { CHOICES, shownAs } from '../src/ui/choices.ts';
 import { answerTo, FAQ, matches } from '../src/ui/faq.ts';
 import { DEFAULT_LANG, isLang, languages, translate } from '../src/ui/i18n.ts';
@@ -17,6 +18,16 @@ for (const [code, { texts }] of Object.entries(languages)) {
     }
   });
 }
+
+test('ready-made macros can be typed and named in every language', () => {
+  for (const [code, { texts }] of Object.entries(languages)) {
+    assert.deepEqual(typable(texts.startTextSample).unknown, [], `${code}: the keyboard only types what is on the US layout`);
+    for (const key of ['startTextName', 'startShot', 'startApp', 'startCopy', 'startSite', 'startEmoji', 'startLock', 'startRepeat', 'macroNew'] as const) {
+      const name = texts[key].replace('{number}', '99');
+      assert.equal(macroName(name), name, `${code}: ${key} is cut off`);
+    }
+  }
+});
 
 test('every text key used in index.html exists', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');

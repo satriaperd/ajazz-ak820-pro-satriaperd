@@ -1,5 +1,6 @@
-import { crc8, type RawTransport } from '../src/protocol/jackrabbit.ts';
+import { crc8, EFFECTS, MERGED, type RawTransport } from '../src/protocol/jackrabbit.ts';
 import { BANK, bankAt } from '../src/protocol/board-macros.ts';
+import { BODY, buildOptions, DEFAULT_OPTIONS, OPTIONS_AT, readOptions } from '../src/protocol/light-options.ts';
 import { crc32 } from '../src/protocol/screen-memory.ts';
 
 const hex = (text: string) => Uint8Array.from(text.match(/../g)!, (pair) => parseInt(pair, 16));
@@ -44,6 +45,18 @@ export class FakeScreenMemory {
     if (this.broken >= this.#at && this.broken < this.#at + data.length) to[this.broken - this.#at] = to[this.broken - this.#at]! ^ 1;
     this.#at += data.length;
   }
+  /** What the firmware says it has; null for the versions that can't say. */
+  effects: readonly number[] | null = EFFECTS.filter((effect) => !MERGED.has(effect));
+  /** Older versions have no choices for single effects. */
+  options = true;
+  /** The choices a real keyboard would use: the stored ones if they are whole. */
+  lightOptions(): Uint8Array {
+    const bytes = this.read(OPTIONS_AT, 8 + BODY + 4);
+    const whole = String.fromCharCode(...bytes.subarray(0, 4)) === 'AKL1' && bytes[4] === BODY
+      && new DataView(bytes.buffer, bytes.byteOffset).getUint32(8 + BODY, true) === crc32(bytes.subarray(0, 8 + BODY));
+    const body = bytes.subarray(8, 8 + BODY);
+    return whole && readOptions(body) ? body : buildOptions(DEFAULT_OPTIONS).subarray(8, 8 + BODY);
+  }
   /** The bank a real keyboard would use: whole, and the newest. */
   macroBank(): { bank: number; seq: number; length: number } | null {
     const banks = [0, 1].flatMap((bank) => {
@@ -72,6 +85,13 @@ export class FakeScreenMemory {
     }
     if (cmd === 0x01) { r.set([0, 0x85, 0x20, 0x18, 0, 0, 0xce], 3); return r; }
     if (cmd === 0x0d && this.progress) { this.told.push([r[3]!, r[4]!]); return status(0); }
+    if (cmd === 0x10 && this.effects) { r.fill(0, 3); r.set([this.effects.length, ...this.effects], 4); return r; }
+    if (cmd === 0x11 && this.options) {
+      const from = r[3]!;
+      r.fill(0, 3);
+      r.set(this.lightOptions().subarray(from, from + 28), 4);
+      return busy ? status(1) : r;
+    }
     if (cmd === 0x0b || cmd === 0x0c) if (!this.gifs) { r[0] = 0xff; return r; }
     if (cmd === 0x0e || cmd === 0x0f) {
       if (!this.macros) { r[0] = 0xff; return r; }

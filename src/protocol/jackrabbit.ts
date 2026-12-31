@@ -4,6 +4,7 @@
  */
 import { BANK, bankAt, type BoardMacro, buildBank, readBank } from './board-macros.ts';
 import { KEYS } from './layout.ts';
+import { BODY, buildOptions, type LightOptions, OPTIONS_AT, readOptions, sameOptions, withoutTabs } from './light-options.ts';
 import type { Bytes } from './packets.ts';
 import {
   crc32, FLASH, GIF_SLOTS, type Gif, gifHeader, headerAt, pictureAt, SECTOR, type StoredGif, STREAM_BYTES, streamInto,
@@ -48,20 +49,24 @@ export type Settings = Record<Field, number>;
 
 /** Highest value of each setting; all start at 0 unless listed in MIN. */
 const MAX: Settings = {
-  lights: 1, effect: 13, hue: 255, saturation: 255, brightness: 255, speed: 255, screen: 100, locks: 100, charging: 100,
+  lights: 1, effect: 22, hue: 255, saturation: 255, brightness: 255, speed: 255, screen: 100, locks: 100, charging: 100,
   clock: 5, music: 3, readout: 4, font: 2, power: 3, orientation: 2, date: 1,
 };
 const MIN: Partial<Settings> = { effect: 1, readout: 1, orientation: 1 };
 
 export const isField = (name: string): name is Field => Object.hasOwn(FIELDS, name);
 
-/** The effects compiled into 0.7.0, by the firmware's stable ids, in its menu order. */
-export const EFFECTS = [1, 2, 4, 5, 6, 9, 10, 13, 11, 12] as const;
+/** The effects of our own firmware, by the firmware's stable ids, in its menu order. */
+export const EFFECTS = [1, 2, 3, 22, 4, 5, 6, 7, 8, 14, 9, 19, 21, 10, 15, 16, 17, 18, 20, 13, 11, 12] as const;
+/** Two of them are now a choice of another one: Ripples of Splash, and Rainbow rain of Rain. Only older versions list them. */
+export const MERGED: ReadonlySet<number> = new Set([18, 11]);
+/** What 0.7.0 has, and ours had before it could say which. */
+export const FIRST_EFFECTS: readonly number[] = [1, 2, 4, 5, 6, 9, 10, 13, 11, 12];
 
 const SET = 0x07;
 const CLOCK = 0x10;
 /** Commands of the screen memory, and the status that means "ask again for the rest". */
-const [ERASE, WRITE_BEGIN, WRITE_DATA, WRITE_END, CRC, UNLOCK, CRC_NEXT, ERASE_BLOCK, GIF_INFO, PROGRESS, MACRO_INFO, MACRO_READ] = [2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15] as const;
+const [ERASE, WRITE_BEGIN, WRITE_DATA, WRITE_END, CRC, UNLOCK, CRC_NEXT, ERASE_BLOCK, GIF_INFO, PROGRESS, MACRO_INFO, MACRO_READ, EFFECT_LIST, LIGHT_OPTIONS] = [2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, 17] as const;
 const MORE = 4;
 /** Asking again is the pause: an answer takes a few milliseconds, and browsers slow timers of hidden pages down. */
 const FLASH_TRIES = 1500;
@@ -612,6 +617,58 @@ export class Jackrabbit {
         await this.#flash([UNLOCK, 0], 'lock').catch(() => {});
       }
     });
+  }
+
+  /** The effects this firmware has. */
+  effects(): Promise<readonly number[]> {
+    return this.#exclusive(async () => {
+      const reply = (await this.#ask([SET, FLASH, EFFECT_LIST])) ?? (await this.#ask([SET, FLASH, EFFECT_LIST]));
+      if (!reply) throw new BoardError('silent', 'effects');
+      return reply[0] === UNHANDLED ? FIRST_EFFECTS : [...reply.subarray(5, 5 + reply[4]!)];
+    });
+  }
+
+  /** What is chosen for single effects, or null when the firmware has no such choices. */
+  lightOptions(): Promise<LightOptions | null> {
+    return this.#exclusive(() => this.#lightOptions());
+  }
+
+  /** Replaces them all. Cut short, the keyboard goes back to its defaults until they are saved again. */
+  saveLightOptions(options: LightOptions): Promise<void> {
+    return this.#exclusive(async () => {
+      if (!(await this.#lightOptions())) throw new BoardError('refused', 'no light options in this firmware');
+      const bytes = buildOptions(options);
+      await this.#flash([UNLOCK, 1], 'unlock');
+      try {
+        await this.#flash([ERASE, ...u24(OPTIONS_AT)], 'erase');
+        await this.#write(OPTIONS_AT, bytes);
+        if ((await this.#crc(OPTIONS_AT, bytes.length)) !== crc32(bytes)) throw new BoardError('damaged', 'light options');
+      } finally {
+        await this.#flash([UNLOCK, 0], 'lock').catch(() => {});
+      }
+      const now = await this.#lightOptions();
+      if (!now || !sameOptions(now, options)) throw new BoardError('damaged', 'the keyboard still uses other light options');
+    });
+  }
+
+  async #lightOptions(): Promise<LightOptions | null> {
+    // An answer that belongs to another program's question would hardly be a set of options.
+    for (let tries = 0; tries < 2; tries++) {
+      const body = new Uint8Array(Math.ceil(BODY / STREAM_BYTES) * STREAM_BYTES);
+      for (let at = 0; at < body.length; at += STREAM_BYTES) {
+        const question = [SET, FLASH, LIGHT_OPTIONS, at];
+        if (at === 0) {
+          const first = (await this.#ask(question)) ?? (await this.#ask(question));
+          if (!first) throw new BoardError('silent', 'light options');
+          if (first[0] === UNHANDLED) return null;
+        }
+        body.set((await this.#flash(question.slice(2), 'light options')).subarray(4, 4 + STREAM_BYTES), at);
+      }
+      const options = readOptions(body);
+      if (options) return options;
+      if (withoutTabs(body)) return null;
+    }
+    throw new BoardError('damaged', 'light options');
   }
 
   /** The macros in the keyboard, or null when the firmware has none. */

@@ -47,6 +47,8 @@ Balasan mengulang byte awal perintah. Byte 0 = `0xFF` berarti perintah tidak dik
 | `07 11 0D persen tempat` | Layar upload di keyboard: 0 sampai 100, tempat 0 sampai 2. **Hanya firmware kita, mulai `0xa94b`** | [3] status memori |
 | `07 11 0E` | Info macro. **Hanya firmware kita, mulai `0x9517`** | [3] status memori, [4] versi 1, [5] 16 tempat, [6] bank yang dipakai (`0xFF` kosong), [7] macro yang sedang jalan (`0xFF` tidak ada), [8..11] urutan, [12..13] panjang |
 | `07 11 0F geser(2)` | Isi bank macro yang dipakai. **Hanya firmware kita, mulai `0x9517`** | [3] status memori, [4..31] 28 byte |
+| `07 11 10` | Efek lampu yang ada di firmware ini. **Hanya firmware kita, mulai rakitan `20261231-114750`** | [3] 0, [4] jumlah, [5..] nomor efek, urut seperti di menu |
+| `07 11 11 geser` | Pilihan warna per efek yang sedang dipakai. **Hanya firmware kita, mulai rakitan `20261231-160242`** | [3] status memori (1 selagi dibaca dari memori), [4..31] 28 byte isi, mulai dari `geser` |
 
 Status memori: 0 berhasil, 1 sibuk (ulangi), 2 ditolak, 3 tidak valid, 4 belum selesai.
 
@@ -55,6 +57,32 @@ Status pengaturan: 0 berhasil, 1 dan 2 isi sudah berubah, 3 sibuk, 4 tidak valid
 Pengaturan (`f`): 1 lampu, 2 efek, 3 rona, 4 kepekatan, 5 kecerahan, 6 kecepatan, 7 layar, 8 penanda Caps Lock, 9 penanda isi daya, 10 jam, 11 musik, 12 info baterai, 13 font, 14 mode daya, 15 orientasi. Nilai yang boleh ada di `MIN` dan `MAX`.
 
 Tidak dipakai dari web app: perintah pemulihan profil (sub 1, 2, 3, 5).
+
+## Efek lampu
+
+Nomor efek tetap selamanya dan hanya boleh ditambah (`check_effect_ids.py` menjaganya), jadi profil lama tetap cocok. Nomor 1 sampai 13 kecuali 3, 7, dan 8 ada sejak Jackrabbit; web app memakai daftar itu kalau `07 11 10` dijawab `0xFF`. Namanya di web: `effect<nomor>` di `src/ui/locales/`.
+
+Gambar keyboard di halaman LED menghitung efeknya sendiri di `src/ui/board-effects.ts`, salinan persis hitungan firmware. `firmware/theme/tes_led.mjs` membandingkan 20 efek itu, dengan dan tanpa pilihan di bawah, dengan kode firmware yang asli: 30.800 gambar sama persis. Yang hanya perkiraan: warna dan terang di layar komputer, dan letak kedip pada efek acak.
+
+**Efek yang digabung.** Ripple (18) sekarang sama dengan Splash (17), dan Rain RGB (11) sama dengan Rain (13). Nomor lama tidak dipakai ulang: profil dan setelan lama yang memakainya otomatis memuat penggantinya.
+
+**Pilihan per efek** disimpan di memori layar, di `0x547000` (satu sektor 4 KB), dan berlaku untuk semua profil. Web app menulisnya lewat perintah memori yang sama dengan macro. Kalau CRC atau isinya salah, keyboard memakai bawaannya.
+
+| Byte | Isi |
+|---|---|
+| 0 | `AKL1` |
+| 4 | Panjang isi = 206 (1), tiga nol |
+| 8 | Tombol yang memakai warna kedua, 1 bit per lampu (11) |
+| 19 | Jumlah efek = 10 (1) |
+| 20 | 10 × 16 byte, urut efek 5, 6, 7, 8, 14, 10, 17, 20, 13, 12: nomor efek, warna (0 RGB, 1 satu warna, 2 gradasi), balik arah, jumlah warna gradasi (2 sampai 5), terang (hanya Drift), nol, lalu 5 × rona dan kepekatan |
+| 180 | Dua warna: jumlah tab = 5, tab yang dipakai (0 huruf dan angka, 1 WASD dan panah, 2 angka, 3 selang-seling baris, 4 custom) |
+| 182 | Tab custom: tombol yang memakai warna utama, 1 bit per lampu (11), nol |
+| 194 | 5 tab × rona dan kepekatan warna utama, lalu warna kedua (20) |
+| 214 | CRC32 byte 0 sampai 213 |
+
+**Dua warna** (2) memakai warna dari tab yang dipakai, bukan rona, kepekatan, atau kecepatan di setelan. Firmware hanya membaca tombol di byte 8; web app yang mengisinya dari tab. Di Jackrabbit dan firmware kita sebelumnya, warna kedua adalah rona pertama ditambah kecepatan, jadi keduanya sama kalau kecepatannya 0 atau 255. Rakitan `20261231-151622` (hanya pernah ada di keyboard pemilik) memakai isi 172 byte tanpa tab; web app menganggapnya tidak punya pilihan.
+
+Yang bisa diatur: gradasi dan balik arah untuk 5, 6, 7, 8, 14; RGB, satu warna, atau gradasi untuk 10, 17, 20, 12; RGB atau satu warna untuk 13; terang untuk 12. Kodenya `rgb_options.c` di firmware dan `src/protocol/light-options.ts` di web.
 
 ## Gambar dan GIF
 

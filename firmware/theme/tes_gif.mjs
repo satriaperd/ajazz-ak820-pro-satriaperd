@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'; import { execFileSync, spawn } from 'node:child_process'; import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'; import { createInterface } from 'node:readline';
 import { Jackrabbit } from '../../src/protocol/jackrabbit.ts';
 import { GIF_FRAMES, crc32, pictureAt, headerAt } from '../../src/protocol/screen-memory.ts';
+import { BODY, buildOptions, DEFAULT_OPTIONS, OPTIONS_AT } from '../../src/protocol/light-options.ts';
 import { bankAt, fromRecording } from '../../src/protocol/board-macros.ts';
 const [kb, tmp] = process.argv.slice(2);
 const file = (f) => readFileSync(`${kb}/${f}`, 'utf8');
@@ -30,6 +31,22 @@ uint8_t get_mods(void); void register_mods(uint8_t m); void unregister_mods(uint
 enum { CONNECTION_HOST_USB = 1, CONNECTION_HOST_BLUETOOTH }; int connection_get_host(void); bool battery_usb_configured(void); bool power_reserve(void); bool ch582_tx_idle(void); void display_set_param_status(const char *s);
 bool flash_busy(void); bool flash_host_writing(void); bool lcd_blit_busy(void); void flash_read_bytes(uint32_t a, uint8_t *d, uint32_t n); uint32_t flash_crc32_acc(uint32_t c, uint32_t a, uint32_t n);
 `);
+// Pilihan per efek yang asli (rgb_options.c); hitungan warnanya diuji di tes_led.mjs.
+mkdirSync(`${tmp}/opsi/graphics`, { recursive: true }); mkdirSync(`${tmp}/opsi/lib/lib8tion`, { recursive: true });
+for (const f of ['rgb_options.c', 'rgb_options.h', 'rgb_effects.h']) writeFileSync(`${tmp}/opsi/${f}`, file(f));
+writeFileSync(`${tmp}/opsi/color.h`, `#include "${kb}/../../../quantum/color.h"\n`); writeFileSync(`${tmp}/opsi/graphics/lcd_bus.h`, '#pragma once\n');
+for (const f of ['led_tables.h', 'progmem.h', 'util.h']) writeFileSync(`${tmp}/opsi/${f}`, '#pragma once\n'); writeFileSync(`${tmp}/opsi/lib/lib8tion/lib8tion.h`, '#pragma once\n');
+writeFileSync(`${tmp}/opsi/quantum.h`, `#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "color.h"
+#define pgm_read_byte(p) (*(p))
+enum { RGB_COLORS_RAINBOW, RGB_COLORS_ONE, RGB_COLORS_GRADIENT };
+static const uint8_t CIE1931_CURVE[256]; static inline uint8_t scale8(uint8_t a, uint8_t b) { return a * b >> 8; }
+uint8_t rgb_matrix_get_mode(void);
+bool flash_busy(void); bool flash_host_writing(void); bool lcd_blit_busy(void); void flash_read_bytes(uint32_t a, uint8_t *d, uint32_t n); uint32_t flash_crc32_acc(uint32_t c, uint32_t a, uint32_t n);
+`);
+writeFileSync(`${tmp}/opsi/lain.c`, '#include "quantum.h"\n#include "rgb_effects.h"\nuint8_t rgb_matrix_get_mode(void) { return 1; } uint8_t rgb_effect_id(uint8_t m) { return m; } rgb_t hsv_to_rgb(hsv_t c) { return (rgb_t){c.v, c.v, c.v}; }\n');
 writeFileSync(`${tmp}/makro/lut.c`, `#include "quantum.h"\n#define PROGMEM\n#define XXXXXXX 0\n#define KCLUT_ENTRY(a, b, c, d, e, f, g, h) (((a) ? 1 : 0) << 0 | ((b) ? 1 : 0) << 1 | ((c) ? 1 : 0) << 2 | ((d) ? 1 : 0) << 3 | ((e) ? 1 : 0) << 4 | ((f) ? 1 : 0) << 5 | ((g) ? 1 : 0) << 6 | ((h) ? 1 : 0) << 7)
 ${cut(qmk, '__attribute__((weak)) const uint8_t ascii_to_shift_lut[16]', '/* Bit-Packed look-up table')}
 ${cut(qmk, '__attribute__((weak)) const uint8_t ascii_to_keycode_lut[128]', '// clang-format on')}`);
@@ -42,6 +59,8 @@ writeFileSync(`${tmp}/gif.c`, `#include <assert.h>
 #include "menu/panel_owner.h"
 #include "menu/menu_input.h"
 #include "makro/macro.h"
+void rgb_options_task(void); void rgb_options_reload(void); bool rgb_options_read(uint8_t offset, uint8_t *out, uint8_t n);
+static const struct { uint8_t mode, id; } rgb_effects[] = {{1, 1}, {2, 2}, {3, 3}, {4, 22}}; static const uint8_t rgb_effects_n = 4;
 enum { GIF_SLOTS = 3, GIF_FRAMES = 81 };
 #define GIF_FILLED_BUSY 0x80u
 typedef enum { GIF_SHOWN = 0, GIF_NONE, GIF_BUSY } gif_show_t;
@@ -130,7 +149,7 @@ uint8_t get_mods(void) { return kmods; } void register_mods(uint8_t m) { assert(
 void register_code(uint8_t k) { assert(!kheld[k >> 3] || !(kheld[k >> 3] & 1 << (k & 7))); kheld[k >> 3] |= (uint8_t)(1 << (k & 7)); report("+", k); } void unregister_code(uint8_t k) { assert(kheld[k >> 3] & 1 << (k & 7)); kheld[k >> 3] &= (uint8_t)~(1 << (k & 7)); report("-", k); }
 int connection_get_host(void) { return host; } bool battery_usb_configured(void) { return usb_on; } bool ch582_tx_idle(void) { return !radio_stuck && (int32_t)(us - radio_until) >= 0; }
 void display_set_param_status(const char *s) { KEEP("s"); for (; *s; s++) KEEP("%c", *s == ' ' ? '_' : *s); KEEP(" "); } void last_matrix_activity_trigger(void) { wakes++; }
-static void pass(void) { us += 1460; if (!blit_done && (int32_t)(us - blit_end) >= 0) blit_done = true; if (blit_lost) { blit_lost = false; anim_lost(); } display_upload_task(); display_home_task(); macro_task(); anim_task(); flash_channel_pass_end(); in_pass = 0; }
+static void pass(void) { us += 1460; if (!blit_done && (int32_t)(us - blit_end) >= 0) blit_done = true; if (blit_lost) { blit_lost = false; anim_lost(); } display_upload_task(); display_home_task(); macro_task(); rgb_options_task(); anim_task(); flash_channel_pass_end(); in_pass = 0; }
 int main(void) {
     mem = malloc(1u << 24); memset(mem, 0, 1u << 24); po_init(); mi_init(); po_residual_in_t none = {0};
     char line[200];
@@ -165,7 +184,7 @@ int main(void) {
     }
 }
 `);
-execFileSync('cc', ['-std=gnu11', '-g', '-O1', '-Wall', '-Wno-unused-variable', '-Wno-unused-function', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', `-I${tmp}/makro`, `-I${tmp}`, `-I${kb}`, `-I${kb}/menu`, `${tmp}/gif.c`, `${tmp}/makro/macro.c`, `${tmp}/makro/lut.c`, `${kb}/menu/panel_owner.c`, `${kb}/menu/menu_input.c`, '-o', `${tmp}/gif`], { stdio: 'inherit' });
+execFileSync('cc', ['-std=gnu11', '-g', '-O1', '-Wall', '-Wno-unused-variable', '-Wno-unused-function', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', `-I${tmp}/makro`, `-I${tmp}`, `-I${tmp}/opsi`, `-I${kb}`, `-I${kb}/menu`, `${tmp}/gif.c`, `${tmp}/makro/macro.c`, `${tmp}/makro/lut.c`, `${tmp}/opsi/rgb_options.c`, `${tmp}/opsi/lain.c`, `${kb}/menu/panel_owner.c`, `${kb}/menu/menu_input.c`, '-o', `${tmp}/gif`], { stdio: 'inherit' });
 const child = spawn(`${tmp}/gif`, { stdio: ['pipe', 'pipe', 'inherit'] });
 const waiting = []; createInterface({ input: child.stdout }).on('line', (l) => waiting.shift()?.(l.slice(1).trim()));
 child.on('exit', (code) => { if (code) { console.error('simulasi berhenti', code); process.exit(1); } });
@@ -181,6 +200,7 @@ const link = {
 };
 // Jackrabbit.open menanyakan versi; di sini hanya perintah memori yang ada.
 const board = new Jackrabbit(link);
+assert.deepEqual(await board.effects(), [1, 2, 3, 22]);                    // daftar efek dari tiruan di atas
 const gif = (n, seed, ms = 100) => { let x = seed; return { pictures: Array.from({ length: n }, () => Uint8Array.from({ length: 32768 }, () => (x = (x * 1103515245 + 12345) & 0x7fffffff) >> 16)), delays: Array(n).fill(ms) }; };
 const same = async (slot, g) => { for (const [i, p] of g.pictures.entries()) assert.equal(await ask(`R ${pictureAt(slot, i).toString(16)} 32768`), hex(p)); };
 const at = (slot, frame) => pictureAt(slot, frame).toString(16);
@@ -292,8 +312,21 @@ for (let round = 0; round < 24; round++) { const size = 204 + 1 + rnd(200), x = 
   x.set([0x41, 0x4b, 0x4d, 0x31]); v.setUint32(4, 1000 + round, true); v.setUint16(8, size, true); x[10] = 16; x[11] = 0; for (let i = 0; i < 16; i++) if (rnd(4)) { const o = 204 + rnd(size - 204); v.setUint16(12 + i * 12, o, true); v.setUint16(14 + i * 12, rnd(size - o + 1), true); v.setUint16(16 + i * 12, 204, true); x[18 + i * 12] = 0; x[19 + i * 12] = rnd(4); }
   v.setUint32(size, crc32(x.subarray(0, size)), true); const to = bankAt(round & 1); await flash(8, 1); await flash(2, ...u24(to)); await flash(3, ...u24(to)); for (let o = 0; o < x.length; o += 26) await flash(4, Math.min(26, x.length - o), ...x.subarray(o, o + 26)); await flash(5); await flash(8, 0);
   for (let i = 0; i < 16; i++) await press(i, 1, 40 + rnd(200)), await press(i, 0, rnd(60)); await ask('J 29 1 900'); g = await press(9, 0, 20);   /* ketukan yang sudah mulai diselesaikan dulu, paling lama 3 x 255 ms */ assert.equal(g.playing, 255); assert.equal(g.held, false); await ask('Q 1 1 0 0'); }
+// Pilihan per efek: bawaan dulu, tersimpan utuh, yang rusak kembali ke bawaan, dan macro serta GIF di sebelahnya tidak tersentuh.
+await board.saveMacros(set);
+{ const lock = () => link.exchange(Uint8Array.from([7, 0x11, 8, 0, ...Array(28).fill(0)])), beside = await board.macros(), own = structuredClone(DEFAULT_OPTIONS);
+  assert.deepEqual(await board.lightOptions(), DEFAULT_OPTIONS);
+  Object.assign(own.of[5], { colors: 'gradient', reverse: true, stops: [[1, 200], [80, 255], [160, 90], [255, 0], [40, 255]] }); own.of[12].level = 255; own.second = [0, 40, 80]; own.tab = 4; own.own = [7]; own.pairs[4] = [[9, 8], [7, 6]];
+  await board.saveLightOptions(own); assert.deepEqual(await board.lightOptions(), own); assert.deepEqual(await board.macros(), beside); await same(0, a);
+  await ask(`X ${(OPTIONS_AT + 60).toString(16)}`); await lock(); assert.deepEqual(await board.lightOptions(), DEFAULT_OPTIONS);
+  await board.saveLightOptions(own); assert.deepEqual(await board.lightOptions(), own);
+  // Tanda ceknya benar tapi isinya bukan pilihan: juga bawaan.
+  for (const [at, value] of [[11, 9], [12, 6], [13, 3], [15, 1], [15, 6], [172, 4], [173, 5]]) { const x = buildOptions(own); x[8 + at] = value; new DataView(x.buffer).setUint32(8 + BODY, crc32(x.subarray(0, 8 + BODY)), true);
+    await flash(8, 1); await flash(2, ...u24(OPTIONS_AT)); await flash(3, ...u24(OPTIONS_AT)); for (let o = 0; o < x.length; o += 26) await flash(4, Math.min(26, x.length - o), ...x.subarray(o, o + 26)); await flash(5); await flash(8, 0); assert.deepEqual(await board.lightOptions(), DEFAULT_OPTIONS); }
+}
 await same(0, a);
 const [e4, e32, pages] = await nums('E');
+console.log('pilihan efek: tersimpan utuh, yang rusak kembali ke bawaan');
 console.log('macro: tersimpan utuh dan bergantian tempat; ketikan, jeda, ulangan, tahan, berhenti, radio, simpanan terputus, dan isi acak benar');
 console.log(`gif: tersimpan utuh, pemutar dan kenop benar. ${e4} hapus 4K, ${e32} hapus 32K, ${pages} halaman, sekitar ${spent.toFixed(2)} detik tiruan per gambar`);
 child.stdin.end();

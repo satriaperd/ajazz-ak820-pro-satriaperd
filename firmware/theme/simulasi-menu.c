@@ -46,10 +46,12 @@ void env_rgb_speed(uint8_t v, bool s) { (void)s; rgb.speed = v; } void env_rgb_f
 uint8_t env_lcd_level(void) { return lcd; } void env_lcd_set(uint8_t l, bool s) { (void)s; assert(l <= 100); lcd = l; }
 uint8_t env_ind_level(uint8_t w) { return ind[w]; } void env_ind_set(uint8_t w, uint8_t l, bool s) { (void)s; assert(l <= 100); ind[w] = l; }
 void env_ind_force(uint8_t w, bool on) { (void)w; (void)on; }
-static const char *const fx[] = {"Solid", "Alphas/Mods", "Breathing", "Cycle All", "Cycle L-R", "Pinwheel", "Jellybean", "Heatmap", "Rain", "Rain RGB"};
-static const uint8_t fxm[] = {1, 2, 3, 4, 5, 8, 9, 10, 13, 11};
-uint8_t env_effects(void) { return 10; } uint8_t env_effect_mode(uint8_t i) { return i < 10 ? fxm[i] : 0; } uint8_t env_effect_id(uint8_t i) { return i < 10 ? fxm[i] : 0xFF; }
-const char *env_effect_name(uint8_t i) { return i < 10 ? fx[i] : ""; } bool env_effect_two_tone(uint8_t m) { return m == 2; }
+static const char *const fx[] = {"Solid", "Alphas/Mods", "Breathing", "Band", "Cycle All", "Cycle L-R", "Cycle U-D", "Chevron", "Pinwheel", "Cycle O-I", "Jellybean", "Starlight", "Pixel Flow", "Heatmap", "Key Light", "Cross", "Splash", "Digi Rain", "Rain", "Drift"};
+static const uint8_t fxm[] = {1, 2, 3, 22, 4, 5, 6, 7, 8, 14, 9, 19, 21, 10, 15, 16, 17, 20, 13, 12};
+uint8_t env_effect_current_id(uint8_t id) { return id == 18 ? 17 : id == 11 ? 13 : id; }   // efek yang digabung
+#define FX ((uint8_t)sizeof fxm)
+uint8_t env_effects(void) { return FX; } uint8_t env_effect_mode(uint8_t i) { return i < FX ? fxm[i] : 0; } uint8_t env_effect_id(uint8_t i) { return i < FX ? fxm[i] : 0xFF; }
+const char *env_effect_name(uint8_t i) { return i < FX ? fx[i] : ""; } bool env_effect_two_tone(uint8_t m) { return m == 2; }
 bool env_reserve(void) { return reserve; }
 void env_prof_read(uint16_t a, void *d, uint8_t n) { assert(a + n <= 1024); memcpy(d, eep + a, n); }
 uint8_t env_prof_write(uint16_t a, const void *s, uint8_t n) { assert(a >= PROF_OWNER_ADDR && a + n <= 1024); memcpy(eep + a, s, n); return ENV_WR_OK; }
@@ -101,10 +103,12 @@ int main(int c, char **v) {
     gifs = 2; gif_slot = 0; open(GIF); assert(menu_cursor() == 1); in(0, MI_LATCH_CLICK); assert(menu_gif_pick() == 1); back();
     printf("potongan gambar: pindah baris %d, ganti halaman %d\n", step, page);
     home(); open(LIGHT); row(0); save(d, "05-lighting-1"); row(4); save(d, "06-lighting-2");
-    row(1); pieces = 0; click(); rest(); row(7); save(d, "07-effect"); back(); assert(rgb.mode == 9);
+    row(1); pieces = 0; click(); rest(); row(7); save(d, "07-effect"); row(FX - 2); save(d, "07b-effect-akhir"); assert(rgb.mode == 20); row(FX); assert(rgb.mode == 12); back(); assert(rgb.mode == 9);
     row(2); click(); rest(); save(d, "08-brightness"); in(1, 0); settle(); assert(rgb.v == 156); back(); assert(rgb.v == 153);
     row(3); click(); rest(); save(d, "09-hue"); in(-2, 0); settle(); click(); assert(rgb.h != 36); save(d, "10-tersimpan"); rgb.h = 36;
-    rgb.mode = 2; rest(); row(5); save(d, "11-warna-kedua"); click(); rest(); save(d, "12-warna-kedua-atur"); back(); rgb.mode = 9;
+    // Dua warna: tanpa Hue, Saturation, dan Speed; kursor di baris yang hilang pindah ke baris terakhir.
+    row(5); menu_edit_external(ME_DOM_RGB); rgb.mode = 2; rest(); assert(menu_cursor() == 3); save(d, "11-dua-warna"); row(4); assert(menu_cursor() == 0); menu_edit_external(ME_DOM_RGB); rgb.mode = 9; rest();
+    row(5); click(); rest(); save(d, "12-speed"); back();
     row(6); click(); rest(); save(d, "13-lights"); back(); back();
     open(SCREEN); save(d, "14-screen"); in(5, 0); settle(); lcd = 100; settle(); save(d, "15-screen-penuh"); lcd = 60; back();
     open(CONN); row(0); save(d, "16-connection"); link = slot_link(1, ENV_LINK_REJECTED); row(2); save(d, "17-failed");
@@ -128,6 +132,9 @@ int main(int c, char **v) {
     row(4); save(d, "48-diagnostics-2"); click(); assert(flipped); click(); assert(!flipped);
     row(5); click(); rest(); save(d, "49-help"); row(1); click(); rest(); save(d, "50-shortcuts"); in(1, 0); settle(); save(d, "51-shortcuts-2"); back(); row(2); click(); rest(); save(d, "52-credits"); back(); back();
     row(6); click(); rest(); save(d, "53-bootloader"); reserve = true; click(); rest(); save(d, "54-baterai-rendah"); reserve = false; click(); rest(); row(6); click(); in(0, MI_LATCH_CLICK); assert(last == MENU_BOOTLOADER);
+
+    // Profil lama dengan efek yang sudah digabung memuat penggantinya, dan tidak dianggap berubah.
+    { const env_rgb_t kept = rgb; for (int i = 0; i < 2; i++) { uint8_t rec[PROF_REC]; prof_capture(rec, 0xFF); rec[PR_EFFECT] = i ? 11 : 18; assert(prof_apply(rec, false) == PROF_OK && rgb.mode == (i ? 13 : 17) && !prof_differs(rec)); } rgb = kept; }
 
     // Layar upload: tiap persen harus sama dengan gambar dari nol, juga kalau berubah selagi digambar.
     static uint16_t want_fb[128][128]; memset(fb, 0x77, sizeof fb); upload_set(0, 1); upload_open(); settle(); save(d, "55-upload-mulai");

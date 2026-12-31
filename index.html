@@ -27,6 +27,11 @@
       <symbol id="i-swap" viewBox="0 0 24 24"><path d="m8 9.5 4-4 4 4M8 14.5l4 4 4-4" /></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="m15.5 15.5 4.5 4.5" /></symbol>
       <symbol id="i-unlink" viewBox="0 0 24 24"><path d="M8 4v4M16 4v4M6 8h12v3a6 6 0 0 1-6 6 6 6 0 0 1-6-6zM12 17v4" /></symbol>
+      <symbol id="i-bluetooth" viewBox="0 0 24 24"><path d="m7 7.500 10 9-5 4.500V3l5 4.500-10 9" /></symbol>
+      <symbol id="i-dongle" viewBox="0 0 24 24"><rect x="8" y="10" width="8" height="10.500" rx="2" /><path d="M9.500 10V6.500h5V10M5 7.500a8.500 8.500 0 0 1 2-4M19 7.500a8.500 8.500 0 0 0-2-4" /></symbol>
+      <symbol id="i-knob" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" /><path d="M12 8.500V12M4.500 17.500a9.300 9.300 0 0 1 0-11M19.500 6.500a9.300 9.300 0 0 1 0 11" /></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="m14.500 6-6 6 6 6" /></symbol>
+      <symbol id="i-right" viewBox="0 0 24 24"><path d="m9.500 6 6 6-6 6" /></symbol>
       <symbol id="i-press" viewBox="0 0 24 24"><path d="M12 4v10M8 10.5l4 4 4-4M5 19h14" /></symbol>
       <symbol id="i-release" viewBox="0 0 24 24"><path d="M12 15V5M8 8.5l4-4 4 4M5 19h14" /></symbol>
       <symbol id="i-battery" viewBox="0 0 24 24"><rect x="3" y="7.5" width="15.5" height="9" rx="2.5" /><path d="M21 10.5v3M6.5 10.5v3M10 10.5v3" /></symbol>
@@ -448,23 +453,43 @@
         </section>
 
         <section class="wide" id="gif-page" hidden>
-          <section class="panel" id="gif-old" hidden><h2 data-t="gifOldTitle"></h2><p data-t="gifOldBody"></p></section>
+          <section class="panel info" id="gif-old" hidden><header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-info" /></svg></span><h2 data-t="gifOldTitle"></h2></header><p data-t="gifOldBody"></p></section>
           <div class="stack" id="gif-work">
             <div class="gif-slots" id="gif-slots"></div>
-            <div class="columns">
-              <section class="panel">
-                <h2 data-t="gifGuide"></h2>
-                <dl class="facts" id="gif-limits">
-                  <dt data-t="gifSize"></dt><dd data-t="gifSizeBody"></dd>
-                  <dt data-t="gifLength"></dt><dd data-t="gifLengthBody"></dd>
-                  <dt data-t="gifFile"></dt><dd data-t="fileTypes"></dd>
-                </dl>
-              </section>
-              <section class="panel">
-                <h2 data-t="gifHow"></h2>
-                <ol><li data-t="gifHow1"></li><li data-t="gifHow2"></li><li data-t="gifHow3"></li></ol>
-              </section>
-            </div>
+            <section class="panel info">
+              <header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-image" /></svg></span><h2 data-t="gifGuide"></h2></header>
+              <ul class="trio" id="gif-limits">
+                <li>
+                  <svg class="fig" viewBox="0 0 200 104" aria-hidden="true"><rect x="58" y="8" width="66" height="66" rx="13" class="f-case" /><rect x="64" y="14" width="54" height="54" rx="8" class="f-screen" /><circle cx="80" cy="31" r="6" class="f-hot" /><path d="M68 60l14-17 11 12 8-8 13 13v2a6 6 0 0 1-6 6H74a6 6 0 0 1-6-6z" class="f-pale" /><path d="M64 84h54M64 80v8M118 80v8M134 14v54M130 14h8M130 68h8" class="f-line" /><text x="91" y="99">128</text><text x="154" y="45">128</text></svg>
+                  <h3 data-t="gifSize"></h3><p data-t="gifSizeBody"></p>
+                </li>
+                <li>
+                  <svg class="fig" viewBox="0 0 200 104" aria-hidden="true"><rect x="18" y="28" width="24" height="44" rx="5" class="f-screen" /><circle cx="30" cy="62" r="5" class="f-hot" /><rect x="46" y="28" width="24" height="44" rx="5" class="f-screen" /><circle cx="58" cy="46" r="5" class="f-hot" /><rect x="74" y="28" width="24" height="44" rx="5" class="f-screen" /><circle cx="86" cy="36" r="5" class="f-hot" /><rect x="102" y="28" width="24" height="44" rx="5" class="f-screen" /><circle cx="114" cy="36" r="5" class="f-hot" /><rect x="130" y="28" width="24" height="44" rx="5" class="f-screen" /><circle cx="142" cy="46" r="5" class="f-hot" /><rect x="158" y="28" width="24" height="44" rx="5" class="f-screen" /><circle cx="170" cy="62" r="5" class="f-hot" /><text x="30" y="90">1</text><path d="M44 86h104" class="f-line f-dots" /><text x="170" y="90">81</text></svg>
+                  <h3 data-t="gifLength"></h3><p data-t="gifLengthBody"></p>
+                </li>
+                <li>
+                  <span class="fig fig-types" aria-hidden="true"><kbd>GIF</kbd><kbd>PNG</kbd><kbd>JPG</kbd><kbd>WebP</kbd></span>
+                  <h3 data-t="gifFile"></h3><p data-t="fileTypes"></p>
+                </li>
+              </ul>
+            </section>
+            <section class="panel info">
+              <header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-system" /></svg></span><h2 data-t="gifHow"></h2></header>
+              <ol class="trio">
+                <li>
+                  <svg class="fig" viewBox="0 0 200 104" aria-hidden="true"><rect x="42" y="38" width="40" height="38" rx="8" class="f-side" /><rect x="42" y="34" width="40" height="36" rx="8" class="f-cap" /><text x="62" y="57" class="f-on">Fn</text><path d="M92 54h12M98 48v12" class="f-line" /><circle cx="136" cy="54" r="22" class="f-case" /><circle cx="136" cy="54" r="15" class="f-knob" /><path d="M136 8v16M130 18l6 7 6-7" class="f-arrow" /></svg>
+                  <p data-t="gifHow1"></p>
+                </li>
+                <li>
+                  <svg class="fig" viewBox="0 0 200 104" aria-hidden="true"><rect x="48" y="10" width="104" height="84" rx="14" class="f-case" /><rect x="55" y="17" width="90" height="70" rx="8" class="f-screen" /><path d="M64 28h38M64 76h46" class="f-row" /><rect x="59" y="40" width="82" height="24" rx="6" class="f-hot" /><text x="100" y="56" class="f-ink">Show GIF</text></svg>
+                  <p data-t="gifHow2"></p>
+                </li>
+                <li>
+                  <svg class="fig" viewBox="0 0 200 104" aria-hidden="true"><rect x="42" y="19" width="66" height="66" rx="13" class="f-case" /><rect x="48" y="25" width="54" height="54" rx="8" class="f-screen" /><circle cx="64" cy="42" r="6" class="f-hot" /><path d="M52 71l14-17 11 12 8-8 13 13v2a6 6 0 0 1-6 6H58a6 6 0 0 1-6-6z" class="f-pale" /><circle cx="146" cy="52" r="17" class="f-ring" /><circle cx="146" cy="52" r="17" class="f-ring f-ring-on" pathLength="100" /><text x="146" y="56">5</text></svg>
+                  <p data-t="gifHow3"></p>
+                </li>
+              </ol>
+            </section>
           </div>
           <template id="gif-card">
             <section class="panel gif-card">
@@ -490,18 +515,43 @@
         </section>
 
         <section class="wide" id="lights-page" hidden>
-          <fieldset class="columns plain" data-board>
+          <figure>
+            <div class="led-stage"><div class="board"><div id="led-keys" role="group" data-t-label="boardKeys"></div></div></div>
+            <figcaption><p id="led-caption"></p><p class="hint" id="led-note" data-t="ledNote"></p></figcaption>
+          </figure>
+          <fieldset class="stack plain" data-board>
+            <section class="panel effect-bar">
+              <fieldset class="plain strip-row" data-lit>
+                <legend class="unseen" data-t="effect"></legend>
+                <button type="button" class="nudge" id="effect-back" tabindex="-1" aria-hidden="true"><svg class="icon"><use href="#i-left" /></svg></button>
+                <div class="chips strip" id="effect-strip" data-choice="effect"></div>
+                <button type="button" class="nudge" id="effect-next" tabindex="-1" aria-hidden="true"><svg class="icon"><use href="#i-right" /></svg></button>
+              </fieldset>
+              <p class="hint" id="board-dark" data-t="lightsOffHint" hidden></p>
+              <label class="switch"><b data-t="lightsOn"></b><input type="checkbox" role="switch" data-field="lights" /></label>
+            </section>
+            <div class="columns">
             <div class="stack">
-              <section class="panel">
-                <label class="switch"><input type="checkbox" role="switch" data-field="lights" /><span><b data-t="lightsOn"></b><span class="hint" id="board-dark" data-t="lightsOffHint" hidden></span></span></label>
-                <fieldset class="plain" data-lit><legend data-t="effect"></legend><div class="chips" data-choice="effect"></div></fieldset>
-              </section>
               <section class="panel" data-lit>
                 <div class="tuned"><span class="now" id="board-now" aria-hidden="true"></span><div><h2 data-t="colorMode"></h2><p class="hint" id="color-hint" role="status"></p></div></div>
+                <fieldset class="seg" id="fx-colors"><legend class="unseen" data-t="colorMode"></legend><div>
+                  <label><input type="radio" name="fx-colors" value="rainbow" /><span data-t="colorsRainbow"></span></label>
+                  <label><input type="radio" name="fx-colors" value="one" /><span data-t="colorOne"></span></label>
+                  <label><input type="radio" name="fx-colors" value="gradient" /><span data-t="colorsGradient"></span></label>
+                </div></fieldset>
+                <div id="gradient" role="group" data-t-label="gradientColors">
+                  <div id="gradient-bar" aria-hidden="true"></div>
+                  <div class="palette"><span id="gradient-stops"></span><button type="button" class="cap" id="gradient-add" data-t="gradientAdd"></button><button type="button" class="cap" id="gradient-remove" data-t="gradientRemove"></button></div>
+                </div>
+                <div class="stack" id="fx-keys">
+                  <fieldset class="seg"><legend data-t="pickKeys"></legend><div id="fx-tabs"></div></fieldset>
+                  <div class="row" id="fx-pair"><button type="button" class="cap" id="fx-first"><span data-t="firstColor"></span></button><button type="button" class="cap" id="fx-second"><span data-t="secondColor"></span></button><button type="button" class="cap" id="fx-swap" data-t="pickSwap"></button></div>
+                </div>
                 <div class="palette" id="board-colors" role="group" data-t-label="colorMode"></div>
                 <label id="hue-row" class="level hue"><span data-t="hue"></span><output data-of="hue"></output><input type="range" min="0" max="255" step="1" data-field="hue" /></label>
                 <label class="level hue" id="second-row"><span data-t="secondColor"></span><output id="second-value"></output><input type="range" min="0" max="255" step="1" id="second-hue" /></label>
-                <label class="level"><span data-t="saturation"></span><output data-of="saturation"></output><input type="range" min="0" max="255" step="1" data-field="saturation" /></label>
+                <label class="level" id="saturation-row"><span data-t="saturation"></span><output data-of="saturation"></output><input type="range" min="0" max="255" step="1" data-field="saturation" /></label>
+                <p class="hint" id="fx-shared" data-t="lightShared"></p>
               </section>
             </div>
             <div class="stack">
@@ -509,6 +559,8 @@
                 <h2 data-t="lightLevels"></h2>
                 <label class="level"><span data-t="brightness"></span><output data-of="brightness"></output><input type="range" min="0" max="255" step="1" data-field="brightness" /></label>
                 <label id="board-speed" class="level"><span data-t="speed"></span><output data-of="speed"></output><input type="range" min="0" max="255" step="1" data-field="speed" /></label>
+                <label class="switch" id="fx-reverse"><input type="checkbox" role="switch" id="reverse" /><span data-t="reverse"></span></label>
+                <div id="fx-level"><label class="level"><span data-t="effectLight"></span><output id="effect-light-value"></output><input type="range" min="0" max="255" step="1" id="effect-light" /></label><p class="hint" data-t="effectLightHint"></p></div>
               </section>
               <section class="panel">
                 <div><h2 data-t="indicators"></h2><p class="hint" data-t="indicatorsHint"></p></div>
@@ -516,17 +568,18 @@
                 <label class="level"><span data-t="chargingLight"></span><output data-of="charging"></output><input type="range" min="0" max="100" step="1" data-field="charging" /></label>
               </section>
             </div>
+            </div>
           </fieldset>
         </section>
 
         <section class="wide" id="remap-page" hidden>
           <div class="fixes" id="remap-fixes" hidden>
             <section class="panel split" id="fix-right">
-              <div><h2 data-t="fixRight"></h2><p class="hint" data-t="fixRightBody"></p></div>
+              <div class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-keys" /></svg></span><div><h2 data-t="fixRight"></h2><p class="hint" data-t="fixRightBody"></p></div></div>
               <button type="button" class="cap cap-primary" id="fix-right-apply" data-t="fixRightApply"></button>
             </section>
             <section class="panel split" id="fix-knob">
-              <div><h2 data-t="fixKnob"></h2><p class="hint" data-t="fixKnobBody"></p></div>
+              <div class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-knob" /></svg></span><div><h2 data-t="fixKnob"></h2><p class="hint" data-t="fixKnobBody"></p></div></div>
               <button type="button" class="cap cap-primary" id="fix-knob-apply" data-t="fixKnobApply"></button>
             </section>
           </div>
@@ -540,7 +593,7 @@
           <p class="hint" id="remap-reading" data-t="readingBoard" role="status"></p>
           <div class="board" id="remap-board"><div id="remap-keys" role="group" data-t-label="boardKeys"></div></div>
           <section class="editor" id="remap-editor">
-            <div id="remap-prompt"><h2 data-t="keyPrompt"></h2><p class="hint" data-t="remapPrompt"></p></div>
+            <div id="remap-prompt"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-keys" /></svg></span><h2 data-t="keyPrompt"></h2><p class="hint" data-t="remapPrompt"></p></div>
             <div id="remap-form" class="stack" hidden>
               <h2 id="remap-title"></h2>
               <fieldset class="seg narrow" id="remap-part"><legend class="unseen" data-t="testKnob"></legend><div><label><input type="radio" name="remap-part" value="press" checked /><span data-t="knobPressShort"></span></label><label><input type="radio" name="remap-part" value="left" /><span data-t="knobLeftShort"></span></label><label><input type="radio" name="remap-part" value="right" /><span data-t="knobRightShort"></span></label></div></fieldset>
@@ -568,35 +621,19 @@
               </fieldset>
             </div>
           </section>
-          <fieldset class="panel plain bar" id="caps-box">
-            <fieldset class="seg">
-              <legend data-t="capsWorks"></legend>
-              <div>
-                <label><input type="radio" name="caps-role" value="caps" /><span data-t="capsNormal"></span></label>
-                <label><input type="radio" name="caps-role" value="fn" /><span data-t="capsFn"></span></label>
-              </div>
-            </fieldset>
+          <section class="panel setting">
+            <div class="head"><span class="tile tile-wide" aria-hidden="true">Caps</span><div><h2 id="caps-title" data-t="capsWorks"></h2><p class="hint" data-t="capsHint"></p></div></div>
+            <fieldset class="seg" id="caps-box" aria-labelledby="caps-title"><div>
+              <label><input type="radio" name="caps-role" value="caps" /><span data-t="capsNormal"></span></label>
+              <label><input type="radio" name="caps-role" value="fn" /><span data-t="capsFn"></span></label>
+            </div></fieldset>
             <p id="caps-other" data-t="capsOther" hidden></p>
-            <p class="hint" data-t="capsHint"></p>
-          </fieldset>
-          <section class="panel" id="iso-help" hidden>
-            <div><h2 data-t="isoTitle"></h2><p class="hint" data-t="isoBody"></p></div>
-            <ol><li data-t="iso1"></li><li data-t="iso2"></li><li data-t="iso3"></li></ol>
-            <p class="hint" data-t="isoNote"></p>
           </section>
         </section>
 
         <section class="wide" id="macro-page" hidden>
-          <section class="panel" id="bm-old" hidden><h2 data-t="macroOldTitle"></h2><p data-t="macroOldBody"></p></section>
+          <section class="panel info" id="bm-old" hidden><header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-info" /></svg></span><h2 data-t="macroOldTitle"></h2></header><p data-t="macroOldBody"></p></section>
           <p class="hint" id="bm-reading" data-t="readingBoard" role="status"></p>
-          <details class="panel about" id="bm-about">
-            <summary><h2 data-t="macroWhat"></h2></summary>
-            <p data-t="macroWhatBody"></p>
-            <div class="columns">
-              <div><h3 data-t="macroGood"></h3><ul><li data-t="macroGood1"></li><li data-t="macroGood2"></li><li data-t="macroGood3"></li><li data-t="macroGood4"></li></ul></div>
-              <div><h3 data-t="macroLimits"></h3><ul><li data-t="macroLimit1"></li><li data-t="macroLimit2"></li><li data-t="macroLimit3"></li><li data-t="macroLimit4"></li></ul></div>
-            </div>
-          </details>
           <section class="panel" id="bm-start" hidden>
             <div class="split"><h2 data-t="startTitle"></h2><button type="button" class="close" id="bm-start-close" data-t-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button></div>
             <fieldset class="plain starters" id="bm-start-form"><button type="button" data-start="text"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><b data-t="startText"></b><small data-t="startTextBody"></small></button><button type="button" data-start="copy"><svg class="icon" aria-hidden="true"><use href="#i-copy" /></svg><b data-t="startCopy"></b><small data-t="startCopyBody"></small></button><button type="button" data-start="shot"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg><b data-t="startShot"></b><small data-t="startShotBody"></small></button><button type="button" data-start="app"><svg class="icon" aria-hidden="true"><use href="#i-search" /></svg><b data-t="startApp"></b><small data-t="startAppBody"></small></button><button type="button" data-start="site"><svg class="icon" aria-hidden="true"><use href="#i-globe" /></svg><b data-t="startSite"></b><small data-t="startSiteBody"></small></button><button type="button" data-start="emoji"><svg class="icon" aria-hidden="true"><use href="#i-smile" /></svg><b data-t="startEmoji"></b><small data-t="startEmojiBody"></small></button><button type="button" data-start="lock"><svg class="icon" aria-hidden="true"><use href="#i-lock" /></svg><b data-t="startLock"></b><small data-t="startLockBody"></small></button><button type="button" data-start="repeat"><svg class="icon" aria-hidden="true"><use href="#i-repeat" /></svg><b data-t="startRepeat"></b><small data-t="startRepeatBody"></small></button><button type="button" data-start="empty"><svg class="icon" aria-hidden="true"><use href="#i-macros" /></svg><b data-t="startEmpty"></b><small data-t="startEmptyBody"></small></button></fieldset>
@@ -656,6 +693,14 @@
               </div>
             </div>
           </fieldset>
+          <details class="panel info about" id="bm-about">
+            <summary class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-help" /></svg></span><h2 data-t="macroWhat"></h2></summary>
+            <p data-t="macroWhatBody"></p>
+            <div class="notes">
+              <section class="note note-good"><h3 data-t="macroGood"></h3><ul><li data-t="macroGood1"></li><li data-t="macroGood2"></li><li data-t="macroGood3"></li><li data-t="macroGood4"></li></ul></section>
+              <section class="note note-warn"><h3 data-t="macroLimits"></h3><ul><li data-t="macroLimit1"></li><li data-t="macroLimit2"></li><li data-t="macroLimit3"></li><li data-t="macroLimit4"></li></ul></section>
+            </div>
+          </details>
         </section>
 
         <section class="wide" id="power-page" hidden>
@@ -663,16 +708,16 @@
             <fieldset class="plain panel" data-board>
               <fieldset><legend data-t="powerMode"></legend><div class="cards" data-choice="power"></div></fieldset>
             </fieldset>
-            <section class="panel cell"><h2 data-t="specBattery"></h2><p id="board-battery"></p><meter id="board-meter" min="0" max="100" low="15" optimum="100" data-t-label="specBattery" hidden></meter><p id="board-full" hidden></p><p class="hint" id="board-charge-hint" hidden></p></section>
+            <section class="panel info cell"><header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-battery" /></svg></span><h2 data-t="specBattery"></h2></header><p id="board-battery"></p><meter id="board-meter" min="0" max="100" low="15" optimum="100" data-t-label="specBattery" hidden></meter><p id="board-full" hidden></p><p class="hint" id="board-charge-hint" hidden></p></section>
           </div>
         </section>
 
         <section class="wide" id="link-page" hidden>
           <ul class="ways">
-            <li class="panel" id="way-usb"><h2><span data-t="wayUsb"></span><small id="usb-now" data-t="deviceCurrent" hidden></small></h2><p data-t="wayUsbBody"></p></li>
-            <li class="panel" id="way-dongle"><h2 data-t="wayDongle"></h2><p data-t="wayDongleBody"></p></li>
-            <li class="panel" id="way-bluetooth">
-              <h2 data-t="wayBluetooth"></h2>
+            <li class="panel info" id="way-usb"><h2 class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-unlink" /></svg></span><span data-t="wayUsb"></span><small id="usb-now" data-t="deviceCurrent" hidden></small></h2><p data-t="wayUsbBody"></p></li>
+            <li class="panel info" id="way-dongle"><h2 class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-dongle" /></svg></span><span data-t="wayDongle"></span></h2><p data-t="wayDongleBody"></p></li>
+            <li class="panel info" id="way-bluetooth">
+              <h2 class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-bluetooth" /></svg></span><span data-t="wayBluetooth"></span></h2>
               <ol>
                 <li data-t="bt1"></li>
                 <li><span data-t="bt2"></span> <span class="combo"><kbd>Fn</kbd> + <kbd>Q</kbd></span> (BT1), <span class="combo"><kbd>Fn</kbd> + <kbd>W</kbd></span> (BT2), <span class="combo"><kbd>Fn</kbd> + <kbd>E</kbd></span> (BT3).</li>
@@ -715,19 +760,19 @@
             <li><span class="key passed"></span><span data-t="testPassed"></span></li>
             <li><span class="key"></span><span data-t="testWaiting"></span></li>
           </ul>
-          <section class="bar notes"><h2 data-t="testHiddenTitle"></h2><p id="test-hidden"></p><p class="hint" data-t="testKeysHint"></p></section>
+          <section class="panel info"><header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-info" /></svg></span><h2 data-t="testHiddenTitle"></h2></header><p id="test-hidden"></p><p class="hint" data-t="testKeysHint"></p></section>
         </section>
 
         <section class="wide" id="diagnostics-page" hidden>
           <div class="columns">
             <div class="stack">
-              <section class="panel">
-                <h2 data-t="healthTitle"></h2>
+              <section class="panel info">
+                <header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-health" /></svg></span><h2 data-t="healthTitle"></h2></header>
                 <dl class="facts" id="health-list"></dl>
                 <div class="row"><button type="button" class="cap" id="health-reset" data-t="healthReset"></button><button type="button" class="cap" id="diagnostics-spec" data-t="specAll"></button></div>
               </section>
-              <section class="panel">
-                <div><h2 data-t="bootTitle"></h2><p class="hint" data-t="bootBody"></p></div>
+              <section class="panel info">
+                <header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-alert" /></svg></span><h2 data-t="bootTitle"></h2></header><p class="hint" data-t="bootBody"></p>
                 <ol>
                   <li data-t="boot1"></li>
                   <li><span data-t="boot2"></span> <span class="combo"><kbd>Fn</kbd> + <kbd>Esc</kbd></span>.</li>
@@ -737,8 +782,8 @@
               </section>
             </div>
             <div class="stack">
-              <section class="panel">
-                <h2 data-t="shortcuts"></h2>
+              <section class="panel info">
+                <header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-keys" /></svg></span><h2 data-t="shortcuts"></h2></header>
                 <dl class="facts" id="shortcuts">
                   <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd></span></dt><dd data-t="keyBt"></dd>
                   <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd></span> <span data-t="keyHold"></span></dt><dd data-t="keyPair"></dd>
@@ -759,8 +804,8 @@
                   <dt><span class="combo"><kbd>Fn</kbd> + <kbd>Esc</kbd></span></dt><dd data-t="bootTitle"></dd>
                 </dl>
               </section>
-              <section class="panel">
-                <h2 data-t="credits"></h2>
+              <section class="panel info">
+                <header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-smile" /></svg></span><h2 data-t="credits"></h2></header>
                 <p class="hint" data-t="creditsBody"></p>
                 <p><a href="https://github.com/jdlien/ak820-pro" target="_blank" rel="noopener noreferrer">jdlien/ak820-pro</a><br /><a href="https://github.com/fpb/ajazz-ak820-pro" target="_blank" rel="noopener noreferrer">fpb/ajazz-ak820-pro</a></p>
               </section>

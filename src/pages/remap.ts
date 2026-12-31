@@ -9,7 +9,6 @@ import { capsChanges, keyDifferences, keyPlan, withChanges } from '../ui/draft.t
 import type { TextKey } from '../ui/i18n.ts';
 import { KEY_NAMES } from '../ui/key-names.ts';
 import { KeyboardMap, KNOB_KEY } from '../ui/keyboard-map.ts';
-import { isMac } from '../ui/platform.ts';
 import { play } from '../ui/motion.ts';
 
 type Part = 'press' | 'left' | 'right';
@@ -236,7 +235,6 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
       check('caps-role', caps ?? '');
       $('caps-other').hidden = caps !== 'other';
       capsBox.disabled = busy;
-      $('iso-help').hidden = !isMac;
       map.interactive = !busy;
       map.each((key, button) => {
         const at = MATRIX.get(key.index)!;

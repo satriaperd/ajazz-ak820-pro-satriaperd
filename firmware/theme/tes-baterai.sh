@@ -37,6 +37,14 @@ void rgb_matrix_mode_noeeprom(uint8_t mode);
 void rgb_matrix_reinit_effect(void);
 #define RGB_MATRIX_LED_COUNT 81
 H
+  cat > "$tmp/$d/rgb_options.h" <<'H'
+#pragma once
+#include "quantum.h"
+/* pilihan warna per efek: di sini selalu pelangi */
+enum { RGB_COLORS_RAINBOW, RGB_COLORS_ONE, RGB_COLORS_GRADIENT };
+static inline uint8_t rgb_matrix_effect_colors(void) { return RGB_COLORS_RAINBOW; }
+static inline rgb_t rgb_options_blend(uint8_t at, uint8_t v) { return (rgb_t){at, v, 0}; }
+H
   cat > "$tmp/$d/bluetooth/ch582f_ajazz.h" <<'H'
 #pragma once
 uint8_t ch582_get_battery(void);

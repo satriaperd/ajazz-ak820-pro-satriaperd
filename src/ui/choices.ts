@@ -31,9 +31,13 @@ export const clockMode = (format: ClockFormat, seconds: boolean): number =>
 export const degrees = (hue: number) => Math.floor((hue * 360) / 256);
 export const percent = (value: number, top: number) => Math.floor((value * 100 + Math.floor(top / 2)) / top);
 
-/** Effects that use the chosen hue; the others bring their own colours. From the firmware's effect code. */
-export const USES_HUE: ReadonlySet<number> = new Set([1, 2, 12, 13]);
+/** Effects that use the chosen hue in firmware without choices per effect (`light-options.ts`), or that have none; the others bring their own colours. From the firmware's effect code. */
+export const USES_HUE: ReadonlySet<number> = new Set([1, 2, 3, 22, 19, 15, 16, 17, 18, 13, 12]);
 /** Effects that stand still, or that only follow typing. */
-export const NO_SPEED: ReadonlySet<number> = new Set([1, 10]);
+export const NO_SPEED: ReadonlySet<number> = new Set([1, 10, 20]);
+/** Effects whose colours can't be changed at all. */
+export const FIXED_COLORS: ReadonlySet<number> = new Set([20, 21]);
+/** Effects that answer key presses. */
+export const FOLLOWS_TYPING: ReadonlySet<number> = new Set([10, 15, 16, 17, 18]);
 /** This one keeps its second colour, as a distance from the first, in the speed setting. */
 export const TWO_COLORS = 2;

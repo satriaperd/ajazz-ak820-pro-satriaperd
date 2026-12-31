@@ -62,7 +62,7 @@ npm start
 2. Your browser opens <http://localhost:5820>. If it isn't Chrome or Edge, open that address there.
 3. Click **Connect keyboard** and choose **AK820**.
 
-The app may open in Indonesian first. Choose **English** at the top right and it will remember. Next time, you only need `npm start`.
+The app may open in Indonesian first. Choose your language at the top right and it will remember: English, Indonesian, Malay, Tagalog, Vietnamese, Thai, Japanese, Simplified Chinese or Russian. Next time, you only need `npm start`.
 
 ## What you can change
 
@@ -72,6 +72,7 @@ The menu adapts to the firmware in your keyboard. If you never changed it, you h
 |---|:---:|:---:|
 | Sync the clock | ✅ | ✅ |
 | Key lighting | ✅ | ✅ |
+| A virtual keyboard that lights up like the real one while you choose | — | 🧪 |
 | Key functions | 🧪 | ✅ |
 | Knob functions | — | ✅ |
 | Images and GIFs on the screen | 🧪 | ✅ This project's firmware only |
@@ -108,6 +109,7 @@ This firmware is a modified version of **[Jackrabbit](https://github.com/jdlien/
 - A new home screen with a clock, an optional date, the connection, battery, Fn and Caps Lock
 - A redesigned settings menu, controlled with the knob
 - Up to three images or GIFs, one of them as the home screen in place of the clock (Fn + knob switches), with the upload's progress on the keyboard
+- 10 more lighting effects, 20 in total, close to the ones the original firmware had. Many can use RGB, one color or your own gradient of up to five colors, and the moving ones can run the other way. Two Colors lights a group of keys, such as WASD or keys of your choice, in a second color. These run on the keyboard this project is made with, but are **not in the download yet**
 - Up to 16 macros, stored in the keyboard and made in the web app: record them, or build them from text, keys and waits
 - Full song titles that scroll, over the cable or the 2.4G dongle
 - The battery level is remembered when the keyboard restarts, so the percentage can stay visible while charging
@@ -370,6 +372,8 @@ The web app is plain TypeScript and Vite, with no framework.
 | [`docs/`](docs) | How the web app talks to the [original firmware](docs/PROTOCOL.md) and to [Jackrabbit](docs/JACKRABBIT.md) (in Indonesian) |
 
 To add a language, copy a file in [`src/ui/locales/`](src/ui/locales), translate it, and register it in [`src/ui/i18n.ts`](src/ui/i18n.ts).
+
+The translations were written with AI and haven't been checked by native speakers. If something sounds odd in your language, please [tell me](https://github.com/satriaperd/ajazz-ak820-pro-satriaperd/issues) or send a correction.
 
 Found a problem? [Open an issue](https://github.com/satriaperd/ajazz-ak820-pro-satriaperd/issues) and include your firmware, computer and browser.
 
