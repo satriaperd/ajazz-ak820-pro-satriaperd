@@ -109,7 +109,7 @@ This firmware is a modified version of **[Jackrabbit](https://github.com/jdlien/
 - A new home screen with a clock, an optional date, the connection, battery, Fn and Caps Lock
 - A redesigned settings menu, controlled with the knob
 - Up to three images or GIFs, one of them as the home screen in place of the clock (Fn + knob switches), with the upload's progress on the keyboard
-- 10 more lighting effects, 20 in total, close to the ones the original firmware had. Many can use RGB, one color or your own gradient of up to five colors, and the moving ones can run the other way. Two Colors lights a group of keys, such as WASD or keys of your choice, in a second color. These run on the keyboard this project is made with, but are **not in the download yet**
+- 10 more lighting effects, 20 in total, close to the ones the original firmware had. Many can use RGB, one color or your own gradient of up to five colors, and the moving ones can run the other way. Two Colors lights a group of keys, such as WASD or keys of your choice, in a second color
 - Up to 16 macros, stored in the keyboard and made in the web app: record them, or build them from text, keys and waits
 - Full song titles that scroll, over the cable or the 2.4G dongle
 - The battery level is remembered when the keyboard restarts, so the percentage can stay visible while charging
