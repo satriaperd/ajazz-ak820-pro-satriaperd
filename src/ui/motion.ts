@@ -1,8 +1,8 @@
-const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /** Runs a short animation, or nothing if the user asked for less motion. */
 export function play(el: Element, frames: Keyframe[], duration: number, easing = 'cubic-bezier(.2,.8,.3,1)') {
-  return reduced.matches ? null : el.animate(frames, { duration, easing });
+  return reduced() ? null : el.animate(frames, { duration, easing });
 }
 
 export const shake = (el: Element) =>

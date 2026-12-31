@@ -90,7 +90,7 @@ Firmware kita menyimpan sampai 16 macro di memori layar, bukan di EEPROM: tempat
 - Berhenti: tekan tombolnya lagi, `Esc`, atau jalankan macro lain. Tombol yang ditahan macro selalu dilepas. Macro juga berhenti kalau komputer tidur atau web app menulis memori.
 - Tidak bisa: menggerakkan atau mengklik mouse, dan huruf di luar ASCII.
 
-Kode: `macro.c` (di patch), `src/protocol/board-macros.ts`. `firmware/theme/tes_gif.mjs` menguji keduanya bersama-sama. Di keyboard asli baru perintah bacanya yang terbukti dijawab.
+Kode: `macro.c` (di patch), `src/protocol/board-macros.ts`. `firmware/theme/tes_gif.mjs` menguji keduanya bersama-sama. Dicoba pemilik di keyboard asli 31 Desember 2026: normal.
 
 ## Caps Lock
 
@@ -130,6 +130,6 @@ Tombol yang mengirim kombinasi (F4 di sisi Mac mengirim Cmd+Spasi) tidak boleh m
 
 ## Yang belum dites
 
-- Macro di keyboard asli, terutama lewat Bluetooth dan dongle.
+- Macro lewat Bluetooth dan dongle.
 - Web app lewat Chrome di keyboard asli. Kode protokolnya sudah jalan ke keyboard itu lewat Node.
 - Menyimpan, memakai, dan menghapus profil di keyboard asli. Baru lewat keyboard tiruan (`tests/fake-jackrabbit.ts`).

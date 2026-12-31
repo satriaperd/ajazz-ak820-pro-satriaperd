@@ -13,6 +13,7 @@ import { MODS, usageFromCode } from '../ui/key-names.ts';
 import { KeyboardMap } from '../ui/keyboard-map.ts';
 import { play, shake } from '../ui/motion.ts';
 import { isMac } from '../ui/platform.ts';
+import { draggable } from '../ui/reorder.ts';
 import { load } from '../ui/storage.ts';
 import { icon } from '../ui/toast.ts';
 import type { KeyDraft, MacroNames } from './remap.ts';
@@ -435,6 +436,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     stepList.hidden = actions.length === 0;
     if (now === drawn) return;
     drawn = now;
+    const scrolled = stepList.scrollTop;
     stepList.replaceChildren(...actions.map((action, index) => {
       const row = document.createElement('li');
       row.className = action.do;
@@ -444,17 +446,16 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
       body.className = 'step-body';
       body.append(...control(action));
       const step = app.t('stepNumber', { number: index + 1 });
-      const move = (by: number) => edit((macro) => macro.actions.splice(index + by, 0, ...macro.actions.splice(index, 1)));
+      const grip = small('grip', app.t('stepMove', { step }), () => {}, actions.length < 2);
+      grip.className = 'grip';
+      draggable(stepList, grip, index, (from, to) => edit((macro) => macro.actions.splice(to, 0, ...macro.actions.splice(from, 1))));
       const tools = document.createElement('span');
       tools.className = 'step-tools';
-      tools.append(
-        small('up', app.t('stepUpwards', { step }), () => move(-1), index === 0),
-        small('down', app.t('stepDownwards', { step }), () => move(1), index === actions.length - 1),
-        small('close', app.t('stepRemove', { step }), () => edit((macro) => macro.actions.splice(index, 1))),
-      );
-      row.append(icon(ICONS[action.do]), kind, body, tools);
+      tools.append(small('close', app.t('stepRemove', { step }), () => edit((macro) => macro.actions.splice(index, 1))));
+      row.append(grip, icon(ICONS[action.do]), kind, body, tools);
       return row;
     }));
+    stepList.scrollTop = scrolled;
   }
 
   function drawKeys(busy: boolean) {

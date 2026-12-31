@@ -573,8 +573,16 @@ a { color: var(--cta); }
 #macro-page .split > .close { flex: none; }
 #bm-name { width: 100%; max-width: 22rem; }
 .macro-steps { display: grid; gap: .6rem; max-height: 32rem; margin: 0; padding: 0 !important; overflow-y: auto; list-style: none; }
-.macro-steps li { display: grid; grid-template-columns: auto 5.500rem minmax(0, 1fr) auto; align-items: center; gap: .5rem .75rem; padding: .6rem .5rem .6rem .8rem; border-radius: .8rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.macro-steps li { display: grid; grid-template-columns: auto auto 5.500rem minmax(0, 1fr) auto; align-items: center; gap: .5rem .75rem; padding: .6rem .5rem .6rem .35rem; border-radius: .8rem; background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
 .macro-steps li > .icon { color: var(--muted); }
+.macro-steps.sorting { user-select: none; }
+.macro-steps.sorting li { transition: transform .16s var(--out); }
+.macro-steps.sorting .dragging { position: relative; z-index: 1; background: var(--surface); box-shadow: inset 0 0 0 2px var(--primary), 0 .5rem 1.25rem rgb(0 0 0 / .18); transition: none; }
+.grip { display: grid; place-items: center; width: 1.9rem; height: 2.4rem; margin-right: -.35rem; padding: 0; border: 0; border-radius: .5rem; background: none; color: var(--muted); cursor: grab; touch-action: none; }
+.grip .icon { width: 1.25rem; height: 1.25rem; }
+.grip:hover:not(:disabled) { background: var(--sunken); color: var(--text); }
+.grip:disabled { opacity: .3; cursor: default; }
+.sorting .grip { cursor: grabbing; }
 .macro-steps li > b { font-weight: 550; }
 .step-body { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .6rem; }
 .step-text { flex: 1; }
@@ -601,7 +609,7 @@ a { color: var(--cta); }
 .tag button { color: inherit; }
 @media (max-width: 74rem) { #macro-page .macro-work { grid-template-columns: minmax(0, 1fr); } #macro-page .macro-list { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); } }
 @media (max-width: 40rem) {
-  .macro-steps li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .macro-steps li { grid-template-columns: auto auto minmax(0, 1fr) auto; }
   .step-body { grid-row: 2; grid-column: 1 / -1; }
 }
 

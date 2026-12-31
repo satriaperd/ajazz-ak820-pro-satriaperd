@@ -75,7 +75,7 @@ The menu adapts to the firmware in your keyboard. If you never changed it, you h
 | Key functions | 🧪 | ✅ |
 | Knob functions | — | ✅ |
 | Images and GIFs on the screen | 🧪 | ✅ This project's firmware only |
-| Macros: one key types text or runs shortcuts | 🧪 | 🧪 This project's firmware only |
+| Macros: one key types text or runs shortcuts | 🧪 | ✅ This project's firmware only |
 | Clock format, music display, screen brightness | — | ✅ |
 | Power mode, battery level and charging estimate | — | ✅ |
 | Profiles | — | 🧪 |

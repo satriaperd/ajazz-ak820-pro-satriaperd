@@ -5,6 +5,7 @@ import {
 } from '../src/protocol/board-macros.ts';
 import { BoardError, Jackrabbit } from '../src/protocol/jackrabbit.ts';
 import { longName, macroCode, macroSlot, meaning, shortName } from '../src/ui/board-keys.ts';
+import { landing } from '../src/ui/reorder.ts';
 import { translate } from '../src/ui/i18n.ts';
 import { FakeJackrabbit } from './fake-jackrabbit.ts';
 
@@ -94,4 +95,16 @@ test('a save that goes wrong leaves the old macros', async () => {
   fake.screen.macros = false;
   assert.equal(await board.macros(), null);
   await assert.rejects(board.saveMacros([]), BoardError);
+});
+
+test('a dragged step lands past the rows whose middle it crossed', () => {
+  const rows = [{ top: 0, height: 40 }, { top: 50, height: 100 }, { top: 160, height: 40 }];
+  assert.equal(landing(rows, 0, 0), 0);
+  assert.equal(landing(rows, 0, 59), 0);
+  assert.equal(landing(rows, 0, 61), 1);
+  assert.equal(landing(rows, 0, 160), 2);
+  assert.equal(landing(rows, 2, -59), 2);
+  assert.equal(landing(rows, 2, -61), 1);
+  assert.equal(landing(rows, 2, -160), 0);
+  assert.equal(landing(rows, 1, -31), 0);
 });
