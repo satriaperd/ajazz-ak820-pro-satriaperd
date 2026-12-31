@@ -4,7 +4,7 @@ import type { TextKey } from './i18n.ts';
 export const FAQ = [
   { title: 'faqGroupStart', items: ['faqMac', 'faqBrowser', 'faqMissing', 'faqWireless', 'faqAgain', 'faqModels', 'faqPrivate'] },
   { title: 'faqGroupScreen', items: ['faqGif', 'faqGifShow', 'faqTheme', 'faqClock', 'faqSong'] },
-  { title: 'faqGroupKeys', items: ['faqIso', 'faqSide', 'faqMacro', 'faqMacroWrong', 'faqMacroStop', 'faqMacroPassword'] },
+  { title: 'faqGroupKeys', items: ['faqIso', 'faqSide', 'faqMacro', 'faqMacroApp', 'faqMacroWrong', 'faqMacroStop', 'faqMacroPassword'] },
   { title: 'faqGroupPower', items: ['faqPercent', 'faqCharge', 'faqPair'] },
   { title: 'faqGroupFirmware', items: ['faqWhat', 'faqInstall', 'faqRisk', 'faqBack', 'faqLost', 'faqJack'] },
 ] as const satisfies readonly { title: TextKey; items: readonly TextKey[] }[];

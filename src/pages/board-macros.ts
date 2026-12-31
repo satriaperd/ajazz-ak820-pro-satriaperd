@@ -24,7 +24,7 @@ const SPACE = 0x2c;
 const HINTS = { once: 'playOnceHint', times: 'playTimesHint', toggle: 'playToggleHint', hold: 'playHoldHint' } as const satisfies Record<Play, TextKey>;
 const ICONS = { text: 'keys', tap: 'press', down: 'press', up: 'release', wait: 'clock' } as const satisfies Record<Action['do'], string>;
 
-type Start = 'empty' | 'text' | 'shot' | 'app' | 'repeat';
+type Start = 'empty' | 'text' | 'copy' | 'shot' | 'app' | 'site' | 'emoji' | 'lock' | 'repeat';
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, Math.round(value) || low));
 const copy = (macros: readonly BoardMacro[]) => structuredClone(macros) as BoardMacro[];
 /** What is worth storing: a text nobody typed yet is nothing. */
@@ -176,15 +176,22 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
 
   function starter(kind: Start): Pick<BoardMacro, 'name' | 'actions'> & Partial<BoardMacro> {
     const mac = side() === 2;
+    /** Command on a Mac, Control elsewhere. */
+    const main = mac ? 0x08 : 0x01;
     switch (kind) {
       case 'text': return { name: app.t('startTextName'), actions: [{ do: 'text', text: app.t('startTextSample') }] };
+      case 'copy': return { name: app.t('startCopy'), actions: [{ do: 'tap', mods: main, key: 0x04 }, { do: 'wait', ms: 100 }, { do: 'tap', mods: main, key: 0x06 }] };
       // Command, Shift, 4 on a Mac; Windows, Shift, S elsewhere.
-      case 'shot': return { name: app.t('startShotName'), actions: [{ do: 'tap', mods: 0x0a, key: mac ? 0x21 : 0x16 }] };
+      case 'shot': return { name: app.t('startShot'), actions: [{ do: 'tap', mods: 0x0a, key: mac ? 0x21 : 0x16 }] };
       case 'app': return {
-        name: app.t('startAppName'),
-        actions: [mac ? { do: 'tap', mods: 0x08, key: SPACE } : { do: 'tap', mods: 0, key: 0xe3 }, { do: 'wait', ms: 500 }, { do: 'text', text: mac ? 'Calculator' : 'calc' }, { do: 'wait', ms: 500 }, { do: 'tap', mods: 0, key: ENTER }],
+        name: app.t('startApp'),
+        actions: [mac ? { do: 'tap', mods: 0x08, key: SPACE } : { do: 'tap', mods: 0, key: 0xe3 }, { do: 'wait', ms: 500 }, { do: 'text', text: mac ? 'Safari' : 'Edge' }, { do: 'wait', ms: 500 }, { do: 'tap', mods: 0, key: ENTER }],
       };
-      case 'repeat': return { name: app.t('startRepeatName'), actions: [{ do: 'tap', mods: 0, key: 0x08 }], play: 'toggle', pause: 1000 };
+      // A new tab in the browser that is in front.
+      case 'site': return { name: app.t('startSite'), actions: [{ do: 'tap', mods: main, key: 0x17 }, { do: 'wait', ms: 300 }, { do: 'text', text: 'google.com' }, { do: 'tap', mods: 0, key: ENTER }] };
+      case 'emoji': return { name: app.t('startEmoji'), actions: [mac ? { do: 'tap', mods: 0x09, key: SPACE } : { do: 'tap', mods: 0x08, key: 0x37 }] };
+      case 'lock': return { name: app.t('startLock'), actions: [mac ? { do: 'tap', mods: 0x09, key: 0x14 } : { do: 'tap', mods: 0x08, key: 0x0f }] };
+      case 'repeat': return { name: app.t('startRepeat'), actions: [{ do: 'tap', mods: 0, key: SPACE }], play: 'toggle', pause: 1000 };
       case 'empty': {
         let number = macros.length + 1;
         while (macros.some((m) => m.name === app.t('macroNew', { number }))) number++;
