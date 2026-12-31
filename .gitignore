@@ -16,3 +16,6 @@ firmware/stock/*.bin
 firmware/jackrabbit-0.7.0/ak820pro-via.bin
 firmware/jackrabbit-0.7.0/ak820pro-via-fpb.bin
 firmware/tools/sonixflasher-*/
+
+# Unduhan untuk memasang firmware (README.md)
+/install/

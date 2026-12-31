@@ -1,4 +1,5 @@
 import { crc8, type RawTransport } from '../src/protocol/jackrabbit.ts';
+import { BANK, bankAt } from '../src/protocol/board-macros.ts';
 import { crc32 } from '../src/protocol/screen-memory.ts';
 
 const hex = (text: string) => Uint8Array.from(text.match(/../g)!, (pair) => parseInt(pair, 16));
@@ -9,8 +10,12 @@ export const LIVE = hex('01bf01052433ffe63d0505040901' + '00'.repeat(12) + 'd1')
 export class FakeScreenMemory {
   static readonly BASE = 0x540000;
   static readonly END = 0xce0000;
+  /** The first firmware with GIFs doesn't show how far an upload is. */
+  progress = true;
   /** The owner's firmware has GIFs; the released one doesn't. */
   gifs = true;
+  /** The first firmware with GIFs has no macros. */
+  macros = true;
   unlocked = false;
   /** Every how many reports the chip is busy or a report gets lost; 0 never. */
   busyEvery = 0;
@@ -21,6 +26,8 @@ export class FakeScreenMemory {
   bigErase = true;
   readonly bytes = new Uint8Array(FakeScreenMemory.END - FakeScreenMemory.BASE).fill(0xff);
   readonly erased: number[] = [];
+  /** What its screen was told: percent and slot. */
+  readonly told: [number, number][] = [];
   #at = 0;
   #seq = 0;
   #count = 0;
@@ -36,6 +43,17 @@ export class FakeScreenMemory {
     data.forEach((byte, i) => (to[i] = to[i]! & byte));
     if (this.broken >= this.#at && this.broken < this.#at + data.length) to[this.broken - this.#at] = to[this.broken - this.#at]! ^ 1;
     this.#at += data.length;
+  }
+  /** The bank a real keyboard would use: whole, and the newest. */
+  macroBank(): { bank: number; seq: number; length: number } | null {
+    const banks = [0, 1].flatMap((bank) => {
+      const bytes = this.read(bankAt(bank), BANK);
+      const view = new DataView(bytes.buffer, bytes.byteOffset, BANK);
+      const length = view.getUint16(8, true);
+      const good = String.fromCharCode(...bytes.subarray(0, 4)) === 'AKM1' && length >= 204 && length <= BANK - 4 && view.getUint32(length, true) === crc32(bytes.subarray(0, length));
+      return good ? [{ bank, seq: view.getUint32(4, true), length }] : [];
+    });
+    return banks.sort((a, b) => b.seq - a.seq)[0] ?? null;
   }
   /** Null when the report got lost. */
   answer(r: Uint8Array): Uint8Array | null {
@@ -53,7 +71,23 @@ export class FakeScreenMemory {
       return status(ok ? 0 : 1);
     }
     if (cmd === 0x01) { r.set([0, 0x85, 0x20, 0x18, 0, 0, 0xce], 3); return r; }
+    if (cmd === 0x0d && this.progress) { this.told.push([r[3]!, r[4]!]); return status(0); }
     if (cmd === 0x0b || cmd === 0x0c) if (!this.gifs) { r[0] = 0xff; return r; }
+    if (cmd === 0x0e || cmd === 0x0f) {
+      if (!this.macros) { r[0] = 0xff; return r; }
+      if (busy) return status(1);
+      const now = this.macroBank();
+      if (cmd === 0x0e) {
+        r.set([0, 1, 16, now?.bank ?? 0xff, 0xff], 3);
+        new DataView(r.buffer).setUint32(8, now?.seq ?? 0, true);
+        new DataView(r.buffer).setUint16(12, now?.length ?? 0, true);
+        return r;
+      }
+      if (!now) return status(2);
+      const from = (r[3]! << 8) | r[4]!;
+      r.set(this.read(bankAt(now.bank), BANK).subarray(from, from + 28), 4);
+      return status(0);
+    }
     if (busy) return status(1);
     if (cmd === 0x08) { this.unlocked = r[3] === 1; return status(0); }
     if (cmd === 0x02 || cmd === 0x0b) {

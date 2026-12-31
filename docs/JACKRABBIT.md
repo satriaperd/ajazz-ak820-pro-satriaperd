@@ -44,6 +44,9 @@ Balasan mengulang byte awal perintah. Byte 0 = `0xFF` berarti perintah tidak dik
 | `07 11 0A urutan data(28)` | Tulis cepat, setelah `03`. **Hanya firmware kita** | [3] status memori, [4] urutan yang ditunggu |
 | `07 11 0B alamat(3)` | Hapus 32 KB. **Hanya firmware kita** | [3] status memori |
 | `07 11 0C` | GIF tersimpan. **Hanya firmware kita** | [4] jumlah tempat, [5] frame maksimal, [6] sedang tampil, lalu dari [8] per tempat: jumlah frame dan ID (4) |
+| `07 11 0D persen tempat` | Layar upload di keyboard: 0 sampai 100, tempat 0 sampai 2. **Hanya firmware kita, mulai `0xa94b`** | [3] status memori |
+| `07 11 0E` | Info macro. **Hanya firmware kita, mulai `0x9517`** | [3] status memori, [4] versi 1, [5] 16 tempat, [6] bank yang dipakai (`0xFF` kosong), [7] macro yang sedang jalan (`0xFF` tidak ada), [8..11] urutan, [12..13] panjang |
+| `07 11 0F geser(2)` | Isi bank macro yang dipakai. **Hanya firmware kita, mulai `0x9517`** | [3] status memori, [4..31] 28 byte |
 
 Status memori: 0 berhasil, 1 sibuk (ulangi), 2 ditolak, 3 tidak valid, 4 belum selesai.
 
@@ -64,7 +67,30 @@ Urutan menyimpan: buka kunci, hapus kepala, lalu tiap gambar dihapus, ditulis, d
 
 Di keyboard asli: 1,95 detik per frame, CRC cocok (`firmware/tools/send-assets/cek-gif.mjs`); pemilik melaporkan Show GIF normal.
 
+Layar upload muncul pada `0D` pertama dan menutup menu kalau sedang terbuka. Setelah 100 dan kunci ditutup, "Saved" tampil 1,5 detik. Kalau kunci ditutup sebelum 100, layar utama langsung kembali. Membuka kunci memori menghentikan GIF yang tampil; sesudahnya GIF itu kembali sendiri. Tanpa kabar 6 detik (kabel tercabut, halaman ditutup), layarnya menutup sendiri. Firmware GIF yang pertama (`0x9b9f`) menjawab `0xFF`, dan web app mengabaikannya.
+
 Format dan urutannya ada di `src/protocol/screen-memory.ts`. `firmware/theme/tes_gif.mjs` menguji pengirim ini lawan kode firmware yang asli dengan chip memori tiruan.
+
+## Macro
+
+Firmware kita menyimpan sampai 16 macro di memori layar, bukan di EEPROM: tempat macro VIA di Jackrabbit cuma 18 byte. Ada dua bank 8 KB, `0x543000` dan `0x545000`, di sela antara kepala GIF dan gambar pertama. Web app menulis bank yang sedang tidak dipakai, lalu keyboard memilih yang CRC-nya benar dan urutannya paling baru. Kalau penyimpanan terputus, macro lama tetap jalan.
+
+| Byte | Isi |
+|---|---|
+| 0 | `AKM1` |
+| 4 | Urutan (4) |
+| 8 | Panjang tanpa CRC (2), jumlah tempat = 16 (1), nol |
+| 12 | 16 × 12 byte: letak langkah (2), panjangnya (2), letak nama (2), panjangnya (1), cara jalan (1), jumlah ulang (1), jarak antar tombol dalam ms, minimal 5 (1), jeda antar ulangan (2) |
+| 204 | Langkah dan nama |
+| panjang | CRC32 |
+
+- Cara jalan: 0 sekali, 1 beberapa kali, 2 nyala/mati, 3 selama ditahan.
+- Langkah: `1 mod tombol` tekan lalu lepas, `2 tombol` tekan, `3 tombol` lepas, `4 ms(2)` tunggu, `5 n huruf` teks ASCII dengan susunan US.
+- Tombol keyboard memanggil macro lewat keycode `0x7700 + nomor`, ditulis seperti fungsi tombol lain.
+- Berhenti: tekan tombolnya lagi, `Esc`, atau jalankan macro lain. Tombol yang ditahan macro selalu dilepas. Macro juga berhenti kalau komputer tidur atau web app menulis memori.
+- Tidak bisa: menggerakkan atau mengklik mouse, dan huruf di luar ASCII.
+
+Kode: `macro.c` (di patch), `src/protocol/board-macros.ts`. `firmware/theme/tes_gif.mjs` menguji keduanya bersama-sama. Di keyboard asli baru perintah bacanya yang terbukti dijawab.
 
 ## Caps Lock
 
@@ -104,5 +130,6 @@ Tombol yang mengirim kombinasi (F4 di sisi Mac mengirim Cmd+Spasi) tidak boleh m
 
 ## Yang belum dites
 
+- Macro di keyboard asli, terutama lewat Bluetooth dan dongle.
 - Web app lewat Chrome di keyboard asli. Kode protokolnya sudah jalan ke keyboard itu lewat Node.
 - Menyimpan, memakai, dan menghapus profil di keyboard asli. Baru lewat keyboard tiruan (`tests/fake-jackrabbit.ts`).

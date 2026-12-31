@@ -2,6 +2,7 @@
  * Talks to the Jackrabbit firmware (jdlien/qmk_firmware, 0.7.0) over its raw HID channel.
  * Written from its protocol; docs/JACKRABBIT.md lists the commands used here.
  */
+import { BANK, bankAt, type BoardMacro, buildBank, readBank } from './board-macros.ts';
 import { KEYS } from './layout.ts';
 import type { Bytes } from './packets.ts';
 import {
@@ -60,7 +61,7 @@ export const EFFECTS = [1, 2, 4, 5, 6, 9, 10, 13, 11, 12] as const;
 const SET = 0x07;
 const CLOCK = 0x10;
 /** Commands of the screen memory, and the status that means "ask again for the rest". */
-const [ERASE, WRITE_BEGIN, WRITE_DATA, WRITE_END, CRC, UNLOCK, CRC_NEXT, ERASE_BLOCK, GIF_INFO] = [2, 3, 4, 5, 6, 8, 9, 11, 12] as const;
+const [ERASE, WRITE_BEGIN, WRITE_DATA, WRITE_END, CRC, UNLOCK, CRC_NEXT, ERASE_BLOCK, GIF_INFO, PROGRESS, MACRO_INFO, MACRO_READ] = [2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15] as const;
 const MORE = 4;
 /** Asking again is the pause: an answer takes a few milliseconds, and browsers slow timers of hidden pages down. */
 const FLASH_TRIES = 1500;
@@ -586,16 +587,26 @@ export class Jackrabbit {
     return this.#exclusive(async () => {
       // Also takes the keyboard back to its home screen if a GIF is playing.
       await this.#flash([UNLOCK, 1], 'unlock');
+      // The keyboard shows how far it is. Firmware without that screen refuses the report, which changes nothing.
+      let told = -1;
+      const show = async (percent: number) => {
+        if (percent !== told) await this.#ask([SET, FLASH, PROGRESS, (told = percent), slot]);
+      };
       try {
+        if (gif) await show(0);
         await this.#flash([ERASE, ...u24(headerAt(slot))], 'erase');
         if (!gif || !header) return null;
         for (const [i, picture] of gif.pictures.entries()) {
           if (stop?.aborted) throw new BoardError('stopped', `at picture ${i}`);
-          await this.#fill(pictureAt(slot, i), picture, (part) => onProgress(i + part, gif.pictures.length));
+          await this.#fill(pictureAt(slot, i), picture, async (part) => {
+            onProgress(i + part, gif.pictures.length);
+            await show(Math.min(99, Math.floor(((i + part) / gif.pictures.length) * 100)));
+          });
         }
         if (stop?.aborted) throw new BoardError('stopped', 'before the end');
         await this.#write(headerAt(slot), header.bytes);
         if ((await this.#crc(headerAt(slot), header.bytes.length)) !== crc32(header.bytes)) throw new BoardError('damaged', 'header');
+        await show(100);
         return header.id;
       } finally {
         await this.#flash([UNLOCK, 0], 'lock').catch(() => {});
@@ -603,8 +614,58 @@ export class Jackrabbit {
     });
   }
 
+  /** The macros in the keyboard, or null when the firmware has none. */
+  macros(): Promise<BoardMacro[] | null> {
+    return this.#exclusive(async () => {
+      const info = await this.#macroInfo();
+      if (!info) return null;
+      if (info.bank === null) return [];
+      const bytes = new Uint8Array(Math.ceil((info.length + 4) / STREAM_BYTES) * STREAM_BYTES);
+      // An answer that belongs to another program's question would show in the checksum.
+      for (let tries = 0; tries < 2; tries++) {
+        for (let at = 0; at < bytes.length; at += STREAM_BYTES) {
+          bytes.set((await this.#flash([MACRO_READ, at >> 8, at & 0xff], 'macros')).subarray(4, 4 + STREAM_BYTES), at);
+        }
+        const macros = readBank(bytes);
+        if (macros) return macros;
+      }
+      throw new BoardError('damaged', 'macros');
+    });
+  }
+
+  /** Replaces them all. They go into the bank not in use, so until everything arrived the old ones stay. */
+  saveMacros(macros: readonly BoardMacro[]): Promise<void> {
+    return this.#exclusive(async () => {
+      const info = await this.#macroInfo();
+      if (!info) throw new BoardError('refused', 'no macros in this firmware');
+      const seq = (info.seq + 1) >>> 0;
+      const bytes = buildBank(macros, seq);
+      const to = bankAt(info.bank === 0 ? 1 : 0);
+      await this.#flash([UNLOCK, 1], 'unlock');
+      try {
+        for (let at = 0; at < BANK; at += SECTOR) await this.#flash([ERASE, ...u24(to + at)], 'erase');
+        await this.#write(to, bytes);
+        if ((await this.#crc(to, bytes.length)) !== crc32(bytes)) throw new BoardError('damaged', 'macros');
+      } finally {
+        await this.#flash([UNLOCK, 0], 'lock').catch(() => {});
+      }
+      const now = await this.#macroInfo();
+      if (now?.seq !== seq) throw new BoardError('damaged', 'the keyboard still uses the old macros');
+    });
+  }
+
+  async #macroInfo(): Promise<{ bank: number | null; seq: number; length: number } | null> {
+    for (let i = 0; i < FLASH_TRIES; i++) {
+      const reply = (await this.#ask([SET, FLASH, MACRO_INFO])) ?? (await this.#ask([SET, FLASH, MACRO_INFO]));
+      if (!reply) throw new BoardError('silent', 'macros');
+      if (reply[0] === UNHANDLED) return null;
+      if (reply[3] === 0) return { bank: reply[6]! > 1 ? null : reply[6]!, seq: u32(reply, 8), length: u16(reply, 12) };
+    }
+    throw new BoardError('busy', 'macros');
+  }
+
   /** One picture: erase, write, compare. A second try erases in the small steps every such chip knows. */
-  async #fill(address: number, picture: Bytes, onPart: (part: number) => void) {
+  async #fill(address: number, picture: Bytes, onPart: (part: number) => Promise<void>) {
     const want = crc32(picture);
     for (const big of [true, false]) {
       if (big) await this.#flash([ERASE_BLOCK, ...u24(address)], 'erase');
@@ -615,7 +676,7 @@ export class Jackrabbit {
     throw new BoardError('damaged', `picture at ${address.toString(16)}`);
   }
 
-  async #write(address: number, bytes: Uint8Array, onPart: (part: number) => void = () => {}) {
+  async #write(address: number, bytes: Uint8Array, onPart: (part: number) => Promise<void> = async () => {}) {
     const whole = bytes.length - (bytes.length % STREAM_BYTES);
     // A quarter at a time, so progress and a pulled cable show soon.
     const step = Math.ceil(whole / STREAM_BYTES / 4) * STREAM_BYTES;
@@ -626,7 +687,7 @@ export class Jackrabbit {
       const problem = await streamInto(this.#transport, bytes.subarray(from, to), (from / STREAM_BYTES) & 0xff);
       if (problem) throw new BoardError(problem, 'pictures');
       from = to;
-      onPart(from / bytes.length);
+      await onPart(from / bytes.length);
     }
     const rest = bytes.subarray(whole);
     // Repeating a lost answer here could write the end twice; the comparison afterwards would notice.

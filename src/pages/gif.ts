@@ -277,6 +277,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
   }
 
   const draft: Draft = {
+    uploads: () => slots.some((slot) => slot.change && !slot.reading),
     waiting: () => slots.filter((slot) => slot.change !== undefined && !slot.reading).map(nameOf),
     async save(board, tell, stop) {
       try {

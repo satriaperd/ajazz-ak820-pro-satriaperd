@@ -1,6 +1,6 @@
 # Layar utama buatan pemilik
 
-Turunan Jackrabbit 0.7.0 (`fpb`). **Terpasang di keyboard pemilik:** layar utama 29 Desember 2026, 23:02 WIB; menu baru 30 Desember 2026, sekitar 08:03; ingatan isi baterai 30 Desember 2026, siang; Show GIF 30 Desember 2026, sore.
+Turunan Jackrabbit 0.7.0 (`fpb`). **Terpasang di keyboard pemilik:** layar utama 29 Desember 2026, 23:02 WIB; menu baru 30 Desember 2026, sekitar 08:03; ingatan isi baterai 30 Desember 2026, siang; Show GIF 30 Desember 2026, sore; macro 31 Desember 2026.
 
 | File | Isi |
 |---|---|
@@ -12,13 +12,15 @@ Turunan Jackrabbit 0.7.0 (`fpb`). **Terpasang di keyboard pemilik:** layar utama
 | `jackrabbit-tema.patch` | Semua perubahan terhadap kode Jackrabbit (commit `ebabf5f4`) |
 | `simulasi-menu.c` | Menjalankan kode menu yang asli dengan layar tiruan: 54 contoh layar, 4 x 25.000 langkah acak |
 | `simulasi.c`, `tes_pengaturan.py`, `tes.sh` | Menjalankan kode firmware di komputer: gambar contoh, judul berjalan, penyimpanan pengaturan, 60.000 perubahan acak |
-| `tes_gif.mjs` | Pengirim GIF dari web app lawan perintah memori, pemutar, dan kenop dari kode firmware yang asli, dengan chip memori tiruan. Dijalankan juga oleh `tes.sh` |
+| `tes_gif.mjs` | Pengirim GIF dan macro dari web app lawan perintah memori, pemutar, dan kenop dari kode firmware yang asli, dengan chip memori tiruan. Dijalankan juga oleh `tes.sh` |
 | `simulasi-baterai.c`, `tes-baterai.sh` | Menjalankan kode baterai yang asli dengan keyboard tiruan: dipakai, diisi, dan nyala ulang di tengahnya. Dijalankan juga oleh `tes.sh` |
 | `hasil-simulasi.png`, `hasil-menu.png` | Contoh layar utama dan menu |
 
 Rakit: `zsh firmware/build/rakit.sh`.
 
-- **Terpasang sekarang (Show GIF, checksum `0x9b9f`):** `via-fpb-ebabf5f4-dirty-20261230-134540.bin`, SHA-256 `4125802d95db865d3e0bcde3b36ffb7c4c1fab183a5d538474dd2712c3480fd5`. Sisa flash 25.404 byte, sisa RAM 1.472 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
+- **Terpasang sekarang (macro, checksum `0x9517`):** `via-fpb-ebabf5f4-dirty-20261231-103716.bin`, SHA-256 `05da4f38b589cb49cf3c7117f64dea1ae03197acb9cfea6cbd50708897b2d6c3`. Sisa flash 20.704 byte, sisa RAM 1.344 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
+- **Sebelumnya (GIF sebagai layar utama dan layar upload, checksum `0xa94b`):** `via-fpb-ebabf5f4-dirty-20261230-144332.bin`, SHA-256 `80ceee19103db32f7f471ec8ccecde652abf652703e7b2e2e4580ef7364dd4b4`. Sisa flash 23.092 byte, sisa RAM 1.456 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
+- **Sebelumnya (Show GIF, checksum `0x9b9f`):** `via-fpb-ebabf5f4-dirty-20261230-134540.bin`, SHA-256 `4125802d95db865d3e0bcde3b36ffb7c4c1fab183a5d538474dd2712c3480fd5`. Sisa flash 25.404 byte, sisa RAM 1.472 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
 - **Versi sebelumnya (ingatan isi baterai, checksum `0x696b`):** `via-fpb-ebabf5f4-dirty-20261230-121306.bin`, SHA-256 `69feb3bf596250ec421579809cc19e22b173459e32bd925978c4bcd563e00a6d`. Sisa flash 27.608 byte, sisa RAM 1.496 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
 - **Versi sebelumnya (tanpa menu baru, checksum `0x1927`):** `via-fpb-ebabf5f4-dirty-20261229-223822.bin`, SHA-256 `4ab94be4563398a26f6a0a957f1d11fee5a1857cf4033b2750d3843467baf3c2`.
 - **Versi sebelumnya (menu baru dan judul lewat dongle, checksum `0x7a9e`):** `via-fpb-ebabf5f4-dirty-20261230-082756.bin`, SHA-256 `0e93a20fe17126687b636586e7b801f4b2da52cb0520aeb77d049926a6bacf84`. Sisa flash 28.048 byte, sisa RAM 1.504 byte.
@@ -57,11 +59,20 @@ Desain pemilik, 13 baris, 4 per halaman: Show GIF, Lighting, Screen, Connection 
 
 ## Show GIF
 
-- Baris paling atas di menu. Layar penuh sampai kenop ditekan, lalu kembali ke layar utama. Setelah nyala ulang selalu mulai dari layar utama.
-- Tiga tempat, masing-masing sampai 81 gambar. Kalau terisi dua atau lebih, putaran kenop mengganti GIF; kalau cuma satu, putaran tetap mengatur volume. Yang dibuka pertama adalah yang terakhir dilihat.
-- Berhenti sendiri kalau layar mati (baterai, atau tombol layar), dan setelah 30 detik tanpa sentuhan di mode Lights out.
-- Belum ada GIF: judul menu menjadi "No GIF yet". Memori sedang ditulis: "Busy, try again". Web app yang mulai menyimpan akan menutup GIF yang tampil.
+- Ada tiga layar: jam, GIF, dan Configuration. `Fn`+kenop berpindah berurutan, lalu kembali ke jam. Tanpa GIF tersimpan, jam langsung ke Configuration.
+- Jam atau GIF yang didiamkan 5 detik setelah dipilih menjadi layar utama. Configuration yang didiamkan kembali ke layar utama itu; yang ditutup sendiri (`Fn`+kenop atau Exit) kembali ke jam. Layar utama dan GIF pilihan diingat setelah dimatikan (bit 4-6 di bita mode daya).
+- Selama GIF tampil, kenop tetap mengatur volume dan mute. Teks status (koneksi, Caps Lock, lagu) tidak tampil di atas GIF.
+- Show GIF, baris paling atas di menu, berisi daftar GIF yang tersimpan (GIF 1 sampai GIF 3), dengan centang di yang terakhir dipakai. Memilih satu langsung menampilkannya.
+- Layar mati menurut mode daya, sama seperti jam; GIF berhenti di tempat dan lanjut saat layar menyala. Di Lights out, layar menyala 4 detik setelah berpindah. Saat baterai masuk cadangan terakhir, GIF minggir supaya "Charge now" terlihat, lalu kembali.
+- Belum ada GIF: judul menu menjadi "No GIF yet". Memori sedang ditulis: "Busy, try again". GIF yang tampil berhenti selama web app menulis, lalu kembali.
+- Selama web app mengirim gambar, layar menampilkan "Downloading..." dengan persen, bar, dan GIF keberapa; sesudahnya "Saved" sebentar. Hurufnya ada di firmware, jadi layar ini tidak membaca memori yang sedang ditulis.
 - Format dan perintahnya di [docs/JACKRABBIT.md](../../docs/JACKRABBIT.md). Menulis dan mencocokkan memori sekarang 32 sampai 256 byte sekali jalan, bukan satu per satu.
+
+## Macro
+
+- Sampai 16 macro, dibuat di web app, disimpan di memori layar, dan jalan di komputer mana pun lewat kabel, dongle, atau Bluetooth. Format dan aturannya di [docs/JACKRABBIT.md](../../docs/JACKRABBIT.md).
+- Layar menampilkan "Macro on", "Macro off", atau "No macro". Keyboard tidak tidur selama macro jalan; pengulangan berhenti saat baterai masuk cadangan terakhir.
+- Dua kesalahan ditemukan lewat simulasi dan sudah dibetulkan: GIF di layar utama membuat penyimpanan ditolak, dan `Esc` tidak membatalkan macro yang sedang antre.
 
 ## Tanggal
 

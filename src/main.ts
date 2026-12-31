@@ -3,7 +3,9 @@ import { type DecodedFrame, decodeImage, MAX_SOURCE_FRAMES, MediaError } from '.
 import type { Fit } from './media/fit.ts';
 import { planFrames, type PlannedFrame } from './media/timeline.ts';
 import { boardPages } from './pages/board.ts';
+import { boardMacrosPage } from './pages/board-macros.ts';
 import { Bindings } from './pages/bindings.ts';
+import { faqPage } from './pages/faq.ts';
 import { gifPage } from './pages/gif.ts';
 import { keysPage } from './pages/keys.ts';
 import { lightingPage } from './pages/lighting.ts';
@@ -40,6 +42,7 @@ type Link = { transport: Connection } & ({ keyboard: Keyboard; board: null } | {
 
 /**
  * Every menu item. `ready` pages have controls; the others only say what will come.
+ * `free` pages need no keyboard.
  * `only` limits a page to one firmware; index.html marks the menu items the same way.
  */
 const pages = {
@@ -53,12 +56,14 @@ const pages = {
   gif: { title: 'gifTitle', lead: 'gifLead', ready: true, only: 'jackrabbit' },
   lights: { title: 'lightingTitle', lead: 'lightsLead', ready: true, only: 'jackrabbit' },
   remap: { title: 'keysTitle', lead: 'remapLead', ready: true, only: 'jackrabbit' },
+  macro: { title: 'navMacros', lead: 'macroLead', ready: true, only: 'jackrabbit' },
   power: { title: 'powerTitle', lead: 'powerLead', ready: true, only: 'jackrabbit' },
   link: { title: 'linkTitle', lead: 'linkLead', ready: true, only: 'jackrabbit' },
   diagnostics: { title: 'navDiagnostics', lead: 'diagnosticsLead', ready: true, only: 'jackrabbit' },
   test: { title: 'testTitle', lead: 'testLead', ready: true },
   profiles: { title: 'profilesTitle', lead: 'profilesLead', ready: true, only: 'jackrabbit' },
-} satisfies Record<string, { title: TextKey; lead: TextKey; ready: boolean; only?: Firmware }>;
+  faq: { title: 'faqTitle', lead: 'faqLead', ready: true, free: true },
+} satisfies Record<string, { title: TextKey; lead: TextKey; ready: boolean; only?: Firmware; free?: boolean }>;
 type Page = keyof typeof pages;
 
 const pageFromUrl = (): Page => {
@@ -140,12 +145,14 @@ function render() {
   $('title').textContent = t(title);
   $('lead').textContent = t(pages[page].lead);
   // Without a keyboard there is nothing to set, so the page explains how to connect one.
-  $('blank').hidden = !ready || link !== null;
+  const free = 'free' in pages[page];
+  $('blank').hidden = !ready || link !== null || free;
+  $('faq-page').hidden = page !== 'faq';
   $('work').hidden = !link || (page !== 'clock' && page !== 'image');
   $('lighting-page').hidden = !link || page !== 'lighting';
   $('keys-page').hidden = !link || page !== 'keys';
   $('macros-page').hidden = !link || page !== 'macros';
-  for (const name of ['home', 'gif', 'lights', 'remap', 'power', 'link', 'profiles', 'test', 'diagnostics'] as const) $(`${name}-page`).hidden = !link || page !== name;
+  for (const name of ['home', 'gif', 'lights', 'remap', 'macro', 'power', 'link', 'profiles', 'test', 'diagnostics'] as const) $(`${name}-page`).hidden = !link || page !== name;
   $('later').hidden = ready;
   $('spec-open').hidden = link === null;
   if (link) spec.render();
@@ -233,6 +240,8 @@ const saveYes = $<HTMLButtonElement>('save-yes');
 const saveNo = $<HTMLButtonElement>('save-no');
 let stopSaving: AbortController | null = null;
 
+let uploading = false;
+
 const waiting = () => drafts.flatMap((draft) => draft.waiting());
 
 function renderSaveCard() {
@@ -240,6 +249,8 @@ function renderSaveCard() {
   const { job, done, saving } = state;
   const working = job === 'save';
   const finished = done === 'save' && names.length === 0;
+  // What arrived isn't waiting any more, so the button keeps its words until the card goes.
+  if (!working && !finished) uploading = drafts.some((draft) => draft.uploads?.());
   const show = Boolean(state.link?.board) && (names.length > 0 || working || finished);
   if (show !== !saveCard.hidden) {
     saveCard.hidden = !show;
@@ -254,7 +265,7 @@ function renderSaveCard() {
   const bar = $<HTMLProgressElement>('save-progress');
   bar.hidden = !saving;
   bar.value = saving?.percent ?? 0;
-  setButton(saveYes, t(working ? 'saving' : finished ? 'saved' : 'save'), working ? 'working' : finished ? 'done' : 'idle');
+  setButton(saveYes, t(uploading ? (working ? 'uploading' : finished ? 'uploaded' : 'upload') : working ? 'saving' : finished ? 'saved' : 'save'), working ? 'working' : finished ? 'done' : 'idle');
   saveYes.disabled = job !== null || finished;
   saveNo.textContent = t(working ? 'stop' : 'cancel');
   saveNo.hidden = finished || (working && !saving);
@@ -688,12 +699,13 @@ const app: App = {
 const bindings = new Bindings(app);
 const macros = macrosPage(app, bindings);
 const board = boardPages(app);
-const remap = remapPage(app);
+const boardMacros = boardMacrosPage(app, () => remap.keys);
+const remap = remapPage(app, boardMacros.names);
 const gif = gifPage(app);
-/** Saved in this order: the quick ones first, so a long GIF doesn't hold them up. */
-const drafts: Draft[] = [board.draft, remap.draft, gif.draft];
+/** Saved in this order: the quick ones first, so a long GIF doesn't hold them up, and macros before the keys that run them. */
+const drafts: Draft[] = [board.draft, boardMacros.draft, remap.draft, gif.draft];
 const views: Partial<Record<Page, PageView>> = {
-  ...board.views, remap: remap.view, gif: gif.view, test: testPage(app),
+  ...board.views, macro: boardMacros.view, remap: remap.view, gif: gif.view, test: testPage(app), faq: faqPage(app),
   lighting: lightingPage(app), keys: keysPage(app, bindings, macros.latest), macros,
 };
 

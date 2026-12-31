@@ -45,6 +45,8 @@ export interface Progress {
 export interface Draft {
   /** What waits, in words for the card; empty when nothing does. */
   waiting(): string[];
+  /** Whether images are among them: the button then says that it uploads. */
+  uploads?(): boolean;
   /** Sends everything. What arrived leaves the draft, so a second try only sends the rest. */
   save(board: Jackrabbit, tell: (progress: Progress) => void, stop: AbortSignal): Promise<void>;
   /** What to tell the user about an error of save(). */

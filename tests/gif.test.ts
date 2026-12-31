@@ -53,6 +53,20 @@ test('a GIF is stored, listed, replaced and removed', async () => {
   await assert.rejects(board.saveGif(3, gif), RangeError);
 });
 
+test('the keyboard is told how far an upload is, and older firmware does without', async () => {
+  const { fake, board } = await open();
+  await board.saveGif(1, gifOf(2));
+  const told = fake.screen.told;
+  assert.deepEqual([told[0], told.at(-1)], [[0, 1], [100, 1]]);
+  assert.ok(told.length >= 8 && told.every(([percent], i) => i === 0 || percent > told[i - 1]![0]));
+  told.length = 0;
+  await board.saveGif(1, null);
+  assert.deepEqual(told, []);
+  fake.screen.progress = false;
+  const id = await board.saveGif(0, gifOf(1));
+  assert.deepEqual((await board.gifs())![0], { frames: 1, id });
+});
+
 test('a busy chip and lost reports slow a save down but never damage it', { timeout: 60_000 }, async () => {
   const { fake, board } = await open();
   fake.screen.busyEvery = 13;

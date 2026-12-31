@@ -64,6 +64,8 @@ void env_bt_select(uint8_t s) { assert(s < 3); link = slot_link(s, ENV_LINK_LINK
 void env_bt_pair(uint8_t s) { assert(s < 3); pairs++; link = slot_link(s, ENV_LINK_PAIRING); facts = ENV_PF_WAITING; }
 void env_bt_pair_stop(void) { link = slot_link(link >> 2 & 3, ENV_LINK_IDLE); facts = 0; } void env_bt_pair_cancel(void) {} uint8_t env_bt_pair_facts(void) { return facts; }
 uint32_t env_build_hash(void) { return 0xebabf5f4; } bool env_build_dirty(void) { return true; } uint32_t env_build_token(void) { return 0x7304cdb5; }
+static uint8_t gifs = 5, gif_slot = 2; static bool gif_busy;
+uint8_t env_gifs(void) { return gif_busy ? ENV_GIFS_BUSY : gifs; } uint8_t env_gif_slot(void) { return gif_slot; }
 void mi_note_input(uint32_t t) { last_in = t; }
 
 static menu_result_t last;
@@ -92,8 +94,11 @@ int main(int c, char **v) {
     assert(c == 4); const char *d = v[1]; const int steps = atoi(v[3]); ms_init(); memset(eep, 0xFF, sizeof eep); prof_switch(true);
     home(); save(d, "01-atas-1"); pieces = 0; row(1); int step = pieces; pieces = 0; row(4); int page = pieces; row(5); save(d, "02-atas-2"); row(9); save(d, "03-atas-3"); row(EXIT); save(d, "04-exit");
     in(0, MI_LATCH_CLICK); assert(last == MENU_CLOSE);
-    home(); row(GIF); in(0, MI_LATCH_CLICK); assert(last == MENU_SHOW_GIF); menu_gif_refused(true, now); settle(); save(d, "04b-belum-ada-gif"); rest();
-    in(0, MI_LATCH_CLICK); assert(last == MENU_SHOW_GIF); menu_gif_refused(false, now); settle(); save(d, "04c-gif-sibuk"); rest();
+    home(); const uint8_t TOP = menu_screen_id(); gifs = 0; row(GIF); click(); assert(last == MENU_NONE && menu_screen_id() == TOP); save(d, "04b-belum-ada-gif"); rest(); gif_busy = true; click(); assert(menu_screen_id() == TOP); save(d, "04c-gif-sibuk"); rest(); gif_busy = false;
+    gifs = 5; open(GIF); assert(menu_cursor() == 2); save(d, "04d-daftar-gif"); in(0, MI_LATCH_CLICK); assert(last == MENU_SHOW_GIF && menu_gif_pick() == 2);   // GIF 1 dan 3; centang di yang terakhir
+    row(1); in(0, MI_LATCH_CLICK); assert(last == MENU_SHOW_GIF && menu_gif_pick() == 0); menu_gif_refused(true, now); settle(); assert(menu_screen_id() == TOP); rest();
+    gifs = 7; gif_slot = 1; open(GIF); assert(menu_cursor() == 2); save(d, "04e-daftar-gif-3"); row(0); click(); assert(menu_screen_id() == TOP); rest();
+    gifs = 2; gif_slot = 0; open(GIF); assert(menu_cursor() == 1); in(0, MI_LATCH_CLICK); assert(menu_gif_pick() == 1); back();
     printf("potongan gambar: pindah baris %d, ganti halaman %d\n", step, page);
     home(); open(LIGHT); row(0); save(d, "05-lighting-1"); row(4); save(d, "06-lighting-2");
     row(1); pieces = 0; click(); rest(); row(7); save(d, "07-effect"); back(); assert(rgb.mode == 9);
@@ -124,6 +129,14 @@ int main(int c, char **v) {
     row(5); click(); rest(); save(d, "49-help"); row(1); click(); rest(); save(d, "50-shortcuts"); in(1, 0); settle(); save(d, "51-shortcuts-2"); back(); row(2); click(); rest(); save(d, "52-credits"); back(); back();
     row(6); click(); rest(); save(d, "53-bootloader"); reserve = true; click(); rest(); save(d, "54-baterai-rendah"); reserve = false; click(); rest(); row(6); click(); in(0, MI_LATCH_CLICK); assert(last == MENU_BOOTLOADER);
 
+    // Layar upload: tiap persen harus sama dengan gambar dari nol, juga kalau berubah selagi digambar.
+    static uint16_t want_fb[128][128]; memset(fb, 0x77, sizeof fb); upload_set(0, 1); upload_open(); settle(); save(d, "55-upload-mulai");
+    for (int i = 0, p = 0; p <= 100; i++) {
+        upload_set((uint8_t)p, (uint8_t)(i % 3)); ms_retarget(); if (i % 2) { (void)ms_step(); p++; continue; } settle(); memcpy(want_fb, fb, sizeof fb);
+        if (p == 42) save(d, "56-upload"); if (p == 100) save(d, "57-upload-selesai");
+        memset(fb, 0xAA, sizeof fb); upload_open(); settle(); assert(!memcmp(want_fb, fb, sizeof fb)); p++;
+    }
+
     // Masukan acak, perubahan dari luar, dan kiriman layar yang gagal: hasil akhirnya harus sama dengan gambar dari nol.
     static uint16_t got[128][128]; static bool seen[64]; int n = 0, opens = 0;
     rng = (uint32_t)atoi(v[2]) * 2654435761u + 1; home(); int stops = 0, gifs = 0;
@@ -135,6 +148,7 @@ int main(int c, char **v) {
             case 2: link = rnd(3) ? slot_link((uint8_t)rnd(3), (uint8_t)rnd(5)) : (uint8_t)(rnd(2) * 2 | rnd(5) << 4); facts = (uint8_t)rnd(16); break;
             case 3: menu_edit_external(ME_DOM_RGB); rgb.h = (uint8_t)rnd(256); rgb.mode = fxm[rnd(10)]; rgb.enable = rnd(4) != 0; break;
             case 4: menu_edit_external(ME_DOM_LCD); lcd = (uint8_t)rnd(101); break;
+            case 14: gifs = (uint8_t)rnd(8); gif_slot = (uint8_t)rnd(3); gif_busy = !rnd(5); break;
             case 5: music = (uint8_t)rnd(4); view = (uint8_t)(1 + rnd(4)); break;
             case 6: if (menu_renaming() && menu_cursor() >> 4 == 2) type((uint16_t)(MENU_KC_A + rnd(54))); break;
             case 7: case 8: case 9: case 10: case 11: in(0, MI_LATCH_CLICK); break;
@@ -143,7 +157,7 @@ int main(int c, char **v) {
             default: in((int8_t)(rnd(9) - 4), MI_LATCH_NONE); break;
         }
         if (last == MENU_CLOSE) { menu_edit_rollback(); home(); last = MENU_NONE; opens++; }
-        if (last == MENU_SHOW_GIF) { if (rnd(2)) menu_gif_refused(rnd(2), now); else { menu_edit_rollback(); memset(fb, 0x33, sizeof fb); home(); } gifs++; }
+        if (last == MENU_SHOW_GIF) { assert(menu_gif_pick() < 3); if (rnd(2)) menu_gif_refused(rnd(2), now); else { menu_edit_rollback(); memset(fb, 0x33, sizeof fb); home(); } gifs++; }
         if (last == MENU_DIAG_HEALTH) { memset(fb, 0x55, sizeof fb); menu_return_from_diag(now); last = MENU_NONE; }
         last = MENU_NONE;
         uint8_t id = menu_screen_id(); assert(id >= 16 && id < 80); seen[id - 16] = true;

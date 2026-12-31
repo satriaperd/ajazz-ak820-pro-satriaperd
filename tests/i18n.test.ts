@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { CHOICES, shownAs } from '../src/ui/choices.ts';
+import { answerTo, FAQ, matches } from '../src/ui/faq.ts';
 import { DEFAULT_LANG, isLang, languages, translate } from '../src/ui/i18n.ts';
 
 const base = languages[DEFAULT_LANG].texts;
@@ -48,4 +49,11 @@ test('our own firmware shows a value it treats like another one as that one', ()
 test('translate fills in values', () => {
   assert.equal(translate('en', 'statusOn', { name: 'AK820' }), 'AK820 connected');
   assert.ok(isLang('id') && !isLang('xx') && !isLang('toString') && !isLang(null));
+});
+
+test('every question of the FAQ is there once and has an answer', () => {
+  const questions = FAQ.flatMap(({ items }) => [...items]);
+  assert.equal(new Set(questions).size, questions.length);
+  for (const question of questions) assert.ok(answerTo(question) in base, question);
+  assert.ok(matches('BATERAI persen', base.faqPercent) && matches('', 'x') && !matches('kopi', base.faqPercent));
 });

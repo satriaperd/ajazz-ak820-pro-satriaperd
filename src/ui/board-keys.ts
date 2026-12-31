@@ -1,3 +1,4 @@
+import { MACRO_SLOTS } from '../protocol/board-macros.ts';
 import { codeAt, isFnCode, isLockedCode, type KeyChange, KNOB, MATRIX, type Wiring } from '../protocol/jackrabbit.ts';
 import { KEYS } from '../protocol/layout.ts';
 import type { TextKey } from './i18n.ts';
@@ -38,10 +39,15 @@ export const TYPING_KEYS: { title: TextKey; keys: (readonly [code: number, name:
 ];
 const TYPING = new Map(TYPING_KEYS.flatMap((group) => group.keys));
 
+/** Runs a macro; the slots follow each other. */
+const MACRO = 0x7700;
+export const macroCode = (slot: number) => MACRO + slot;
+export const macroSlot = (code: number) => (code >= MACRO && code < MACRO + MACRO_SLOTS ? code - MACRO : null);
+
 /** The board's own copies of the light functions do the same as QMK's. */
 const plain = (code: number) => (code >= 0x7e06 && code <= 0x7e10 ? code - 0x7e06 + 0x7842 : code);
 
-export type Kind = 'key' | 'media' | 'board' | 'same' | 'off' | 'other';
+export type Kind = 'key' | 'media' | 'board' | 'macro' | 'same' | 'off' | 'other';
 export interface Meaning {
   kind: Kind;
   /** The code to look up in the kind's list; for keys without the modifiers held with it. */
@@ -55,6 +61,7 @@ export function meaning(stored: number): Meaning {
   if (code === SAME) return { kind: 'same', code, mods: 0 };
   if (MEDIA_KEYS.some(([c]) => c === code)) return { kind: 'media', code, mods: 0 };
   if (BOARD_KEYS.some(([c]) => c === code)) return { kind: 'board', code, mods: 0 };
+  if (macroSlot(code) !== null) return { kind: 'macro', code, mods: 0 };
   // Bit 12 would mean the right-hand modifiers, which the page doesn't offer.
   if (code < 0x1000 && TYPING.has(code & 0xff)) return { kind: 'key', code: code & 0xff, mods: code >> 8 };
   return { kind: 'other', code, mods: 0 };
@@ -68,6 +75,7 @@ export function longName(stored: number, t: (key: TextKey) => string): string {
   if (kind === 'off') return t('actOff');
   if (kind === 'same') return t('actSame');
   if (kind === 'key') return modSymbols(mods) + TYPING.get(code)!;
+  if (kind === 'macro') return `${t('actMacro')} ${macroSlot(code)! + 1}`;
   const named = [...MEDIA_KEYS, ...BOARD_KEYS].find(([c]) => c === code);
   if (named) return t(named[1]);
   return isFnCode(code) ? 'Fn' : `0x${code.toString(16).toUpperCase()}`;
@@ -77,6 +85,7 @@ export function shortName(stored: number): string | null {
   const { kind, code, mods } = meaning(stored);
   if (kind === 'off') return '✕';
   if (kind === 'key') return modSymbols(mods) + (code >= 0xe0 && code <= 0xe7 ? MODS.find((m) => m.code === (code & ~4))!.symbol : (KEY_NAMES.get(code) ?? TYPING.get(code)!));
+  if (kind === 'macro') return `M${macroSlot(code)! + 1}`;
   return [...MEDIA_KEYS, ...BOARD_KEYS].find(([c]) => c === code)?.[2] ?? (isFnCode(code) ? 'Fn' : null);
 }
 

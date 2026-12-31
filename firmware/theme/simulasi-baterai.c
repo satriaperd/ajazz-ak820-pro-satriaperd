@@ -46,7 +46,7 @@ void display_set_alert(const char *m) { (void)m; }
 void display_clear_alert(const char *m) { (void)m; }
 void display_debug_toggle(void) {}
 bool display_owner_close(void) { return false; }
-bool display_gif_showing(void) { return false; }
+bool display_gif_showing(void) { return false; } void display_home(void) {}
 void display_set_param_status(const char *s) { (void)s; }
 bool display_message_recent(uint32_t ms) { (void)ms; return false; }
 bool display_band_busy(void) { return false; }

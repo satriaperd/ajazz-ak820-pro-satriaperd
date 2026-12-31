@@ -2,7 +2,7 @@ import type { App, Draft, PageView } from '../app.ts';
 import { BoardError, CAPS_LOCK, capsRoleOf, codeAt, type Jackrabbit, type KeyChange, KNOB, MATRIX, type Wiring } from '../protocol/jackrabbit.ts';
 import type { KeySpec } from '../protocol/layout.ts';
 import {
-  BOARD_KEYS, keyCode, type Kind, knobFix, lockedBecause, longName, meaning, MEDIA_KEYS, OFF, rightKeysFix, SAME, shortName, TYPING_KEYS,
+  BOARD_KEYS, keyCode, type Kind, knobFix, lockedBecause, longName, macroCode, macroSlot, meaning, MEDIA_KEYS, OFF, rightKeysFix, SAME, shortName, TYPING_KEYS,
 } from '../ui/board-keys.ts';
 import { $, all, check, checked } from '../ui/dom.ts';
 import { capsChanges, keyDifferences, keyPlan, withChanges } from '../ui/draft.ts';
@@ -15,7 +15,20 @@ import { play } from '../ui/motion.ts';
 type Part = 'press' | 'left' | 'right';
 const PARTS = { press: 'knobPress', left: 'knobLeft', right: 'knobRight' } as const satisfies Record<Part, TextKey>;
 
-export function remapPage(app: App): { view: PageView; draft: Draft } {
+/** The key functions with their unsaved changes, for the page that puts macros on keys. */
+export interface KeyDraft {
+  /** Null while they haven't been read. */
+  wiring(): Wiring | null;
+  read(): Promise<void>;
+  change(changes: KeyChange[]): void;
+}
+/** The macros in the keyboard, unsaved ones included. */
+export interface MacroNames {
+  list(): readonly { slot: number; name: string }[];
+  read(): Promise<void>;
+}
+
+export function remapPage(app: App, macros: MacroNames): { view: PageView; draft: Draft; keys: KeyDraft } {
   let owner: Jackrabbit | null = null;
   /** What the keyboard has, and the same with the unsaved steps on top: the page shows that. */
   let stored: Wiring | null = null;
@@ -29,6 +42,7 @@ export function remapPage(app: App): { view: PageView; draft: Draft } {
   const keySelect = $<HTMLSelectElement>('remap-key');
   const mediaSelect = $<HTMLSelectElement>('remap-media');
   const boardSelect = $<HTMLSelectElement>('remap-function');
+  const macroSelect = $<HTMLSelectElement>('remap-macro');
   const mods = all<HTMLInputElement>("input[name='remap-mod']");
 
   const withFn = () => checked('remap-layer') === 'fn';
@@ -61,7 +75,7 @@ export function remapPage(app: App): { view: PageView; draft: Draft } {
       draw();
     } catch (error) {
       // A keyboard that was unplugged is reported by the app itself.
-      if (mine !== round || !visible || app.board !== board) return;
+      if (mine !== round || app.board !== board) return;
       console.error(error);
       app.notify('bad', 'errBoardRead', undefined, { key: 'retry', run: () => void look() });
     }
@@ -115,13 +129,14 @@ export function remapPage(app: App): { view: PageView; draft: Draft } {
         keySelect.value = String(selected && KEY_NAMES.has(selected.usage) ? selected.usage : 0x04);
         assign(chosenKey());
       } else {
-        assign(kind === 'media' ? MEDIA_KEYS[0]![0] : kind === 'board' ? BOARD_KEYS[0]![0] : kind === 'same' ? SAME : OFF);
+        assign(kind === 'macro' ? macroCode(macros.list()[0]!.slot) : kind === 'media' ? MEDIA_KEYS[0]![0] : kind === 'board' ? BOARD_KEYS[0]![0] : kind === 'same' ? SAME : OFF);
       }
     });
   }
   for (const el of [keySelect, ...mods]) el.addEventListener('change', () => assign(chosenKey()));
   mediaSelect.addEventListener('change', () => assign(Number(mediaSelect.value)));
   boardSelect.addEventListener('change', () => assign(Number(boardSelect.value)));
+  macroSelect.addEventListener('change', () => assign(Number(macroSelect.value)));
 
   $('fix-right-apply').addEventListener('click', () => step(rightKeysFix(wiring!)));
   $('fix-knob-apply').addEventListener('click', () => step(knobFix(wiring!)));
@@ -170,6 +185,15 @@ export function remapPage(app: App): { view: PageView; draft: Draft } {
       keySelect.value = String(listed);
     } else if (kind === 'media') mediaSelect.value = String(listed);
     else if (kind === 'board') boardSelect.value = String(listed);
+    const known = macros.list();
+    $('remap-macros').hidden = known.length === 0 && kind !== 'macro';
+    if (kind === 'macro') {
+      const options = known.map(({ slot, name }) => new Option(name || app.t('macroUnnamed'), String(macroCode(slot))));
+      // The key may still point at a macro that is gone.
+      if (!known.some(({ slot }) => slot === macroSlot(code))) options.unshift(new Option(longName(code, app.t), String(code)));
+      macroSelect.replaceChildren(...options);
+      macroSelect.value = String(code);
+    }
     $<HTMLFieldSetElement>('remap-change').disabled = busy;
   }
 
@@ -235,9 +259,11 @@ export function remapPage(app: App): { view: PageView; draft: Draft } {
     },
     show(on) {
       visible = on;
-      if (on) void look();
-      else round++;
+      if (on) {
+        void look();
+        void macros.read();
+      } else round++;
     },
   };
-  return { view, draft };
+  return { view, draft, keys: { wiring: () => (owner === app.board ? wiring : null), read: look, change: step } };
 }

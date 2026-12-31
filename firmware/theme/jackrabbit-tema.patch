@@ -1,8 +1,37 @@
 diff --git a/keyboards/a_jazz/ak820pro/ak820pro.c b/keyboards/a_jazz/ak820pro/ak820pro.c
-index 827b9106..0c7b2082 100644
+index 827b9106..16eeda1c 100644
 --- a/keyboards/a_jazz/ak820pro/ak820pro.c
 +++ b/keyboards/a_jazz/ak820pro/ak820pro.c
-@@ -536,6 +536,12 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+@@ -23,6 +23,7 @@
+ #include "bt_ui.h"
+ #include "kb_eeconfig.h"
+ #include "consumer_mod.h"
++#include "macro.h"
+ #include "param_overlay.h"
+ #include "indicators.h"
+ #include "battery.h"
+@@ -393,6 +394,7 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+ #ifdef USB_WAKEUP_ON_KEYPRESS
+     if (record->event.pressed) usb_wakeup_try();   // typing should wake a sleeping host
+ #endif
++    if (!macro_key(keycode, record->event.pressed)) return false;   /* before VIA's, which would look in its own buffer */
+     // Let the keymap handle/override keycodes first (e.g. Mac media keys).
+     if (!process_record_user(keycode, record)) {
+         return false;
+@@ -415,7 +417,11 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
+             /* Out of an animation always; into one only from the dashboard with
+              * no session and no restore running -- anim_toggle() asks the panel
+              * owner (C1), so not from the Fn+D page or the menu. */
+-            if (record->event.pressed) anim_toggle();
++            if (record->event.pressed) {
++                bool was = display_gif_showing();
++                anim_toggle();
++                if (display_gif_showing() != was) display_screen_moved();
++            }
+             return false;
+         case SCR_UP:
+         case SCR_DN:
+@@ -536,6 +542,12 @@ bool process_record_kb(uint16_t keycode, keyrecord_t *record) {
                  wait_ms(1500);
              }
              return true;
@@ -15,10 +44,20 @@ index 827b9106..0c7b2082 100644
          case KC_MEDIA_PLAY_PAUSE:
              /* Guess the new state so the icon flips instantly instead of after
               * the host's next poll. Returns TRUE: the keypress must still reach
-@@ -650,12 +656,18 @@ void housekeeping_task_kb(void) {
+@@ -642,6 +654,7 @@ void housekeeping_task_kb(void) {
+     /* The menu's input, timers and op 27, every pass and before the pump,
+      * independent of the gated display housekeeping (CONFIG-MENU-BUILD-PLAN C2). */
+     menu_task();
++    macro_task();   /* the owner's macros, a step a pass */
+     /* One queued glyph per iteration, arming a DMA and returning -- EXCEPT that
+      * it also drives the Fn+D page's banded clears and the staged restore, and
+      * lcd_clear_rect() ends in lcd_blit_wait(): bounded (a 128x16 band is
+@@ -650,12 +663,20 @@ void housekeeping_task_kb(void) {
       * which is why display_housekeeping_task() may gate on that flag: keep this
       * call OUT of that function (see the gate's comment in display.c). */
      WDT_CALL(WDT_SITE_DISPLAY_PUMP, ACCT(ACCT_PUMP, display_blit_pump()));
++    display_upload_task();
++    display_home_task();
 +    anim_task();   /* each picture of a GIF has its own time; a compare a pass otherwise */
  #ifdef CONSOLE_ENABLE
      blit_stat_task();
@@ -35,7 +74,7 @@ index 827b9106..0c7b2082 100644
      if (timer_elapsed32(last_t) >= 100) {
          last_t = timer_read32();
  #ifdef LOOPGAP_INSTRUMENT
-@@ -678,8 +690,11 @@ void housekeeping_task_kb(void) {
+@@ -678,8 +699,11 @@ void housekeeping_task_kb(void) {
          key_stat_task();       // dropped-keystroke localisation; see key_press_count
  #endif
  
@@ -189,10 +228,14 @@ index b014fe32..7d312532 100644
      if (in[1] == 0x13) {                       /* health: the pure reads */
          switch (in[2]) {
 diff --git a/keyboards/a_jazz/ak820pro/graphics/display.c b/keyboards/a_jazz/ak820pro/graphics/display.c
-index 93ff13c1..c37a2db0 100644
+index 93ff13c1..4af9b1b2 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/display.c
 +++ b/keyboards/a_jazz/ak820pro/graphics/display.c
-@@ -32,6 +32,7 @@
+@@ -29,9 +29,11 @@
+ #include "health.h"        /* debug-page counters */
+ #include "menu/panel_owner.h"   /* who owns the panel: plans/CONFIG-MENU-BUILD-PLAN.md, C1 */
+ #include "menu/menu_glue.h"
++#include "menu/menu_slots.h"  /* the upload screen paints on the menu's scheduler */
  #include "menu/menu_meas.h"   /* C10: the clear bands' time */
  #include "menu/menu.h"        /* P1b: MENU_LCD_MAX, checked against BKL_MAX_LEVEL */
  #include "param_overlay.h"
@@ -200,7 +243,7 @@ index 93ff13c1..c37a2db0 100644
  
  #ifdef AK820_DEV_HOOKS
  #    include "loop_acct.h"   /* ACCT_NOW: the 16-bit system tick, 5.33 us */
-@@ -178,6 +179,7 @@ static bool logo_conn_stale = false;
+@@ -178,6 +180,7 @@ static bool logo_conn_stale = false;
  static volatile bool menu_visibility = false;
  
  static void po_apply(uint16_t acts);
@@ -208,7 +251,7 @@ index 93ff13c1..c37a2db0 100644
  
  enum {
      CONN_MODE_WIRED = 0,
-@@ -502,6 +504,9 @@ static bool text_shown(void);   /* the text slot's, with its state below */
+@@ -502,6 +505,9 @@ static bool text_shown(void);   /* the text slot's, with its state below */
   * gone. The lock-LED channel refreshes every 60 s and loses frames to the
   * radio, so its readout lives longer; whichever set it last decides. A host
   * word ends any media key's optimistic freeze. */
@@ -218,7 +261,7 @@ index 93ff13c1..c37a2db0 100644
  static void set_playback(uint8_t state, uint16_t pos, uint16_t dur, uint32_t timeout_ms, bool titled) {
      uint32_t now   = timer_read32();
      bool     owned = pb_owns();
-@@ -510,6 +515,21 @@ static void set_playback(uint8_t state, uint16_t pos, uint16_t dur, uint32_t tim
+@@ -510,6 +516,21 @@ static void set_playback(uint8_t state, uint16_t pos, uint16_t dur, uint32_t tim
      else if (pb_owns()) pb_repaint = true;
      pb_pos    = playback_shown(&pb, now);
      pb_titled = titled && pb.active;
@@ -240,7 +283,7 @@ index 93ff13c1..c37a2db0 100644
  }
  
  void display_set_playback(uint8_t state, uint16_t pos, uint16_t dur) {
-@@ -691,11 +711,11 @@ const char *display_music_label(uint8_t music) {
+@@ -691,11 +712,11 @@ const char *display_music_label(uint8_t music) {
  }
  
  uint8_t display_clock_mode_next(uint8_t mode) {
@@ -256,7 +299,17 @@ index 93ff13c1..c37a2db0 100644
      return DISPLAY_CLOCK_24H;
  }
  
-@@ -1209,6 +1229,7 @@ void display_bootloader_splash(void) {
+@@ -1178,7 +1199,9 @@ static void debug_page_invalidate(void) {
+  * to the dashboard is the staged restore, one step a pass from the pump: the
+  * one-call repaint was a 66 ms stall, long enough to lose a keypress. */
+ void display_debug_toggle(void) {
++    if (OWNER_IS(PANEL_ANIM)) anim_stop();
+     po_apply(po_event(PO_EV_DBG_PAGE, bkl_wake_hold, timer_read32()));
++    if (OWNER_IS(PANEL_DASH)) display_home();
+ }
+ 
+ void display_bootloader_splash(void) {
+@@ -1209,6 +1232,7 @@ void display_bootloader_splash(void) {
  }
  
  void draw_clock(void) {
@@ -264,7 +317,7 @@ index 93ff13c1..c37a2db0 100644
      pb_repaint = false;   /* whichever path paints, this paint serves it */
      /* The readout's expiry and position as of now, before the band's owner is
       * chosen: a paint after a stretch without housekeeping (Fn+D's exit, an
-@@ -1385,11 +1406,20 @@ static void debug_restore_step(void) {
+@@ -1385,11 +1409,20 @@ static void debug_restore_step(void) {
               * else the stages paint lands in the text rows: the logo and the
               * connection row are y 0-24, the text band 27-57, the clock
               * 58-80, the locks 83-105 and the battery 105 down. */
@@ -286,7 +339,7 @@ index 93ff13c1..c37a2db0 100644
      switch (step - DBG_CLEAR_BANDS) {
          case 1:
              splash_cleared = true;
-@@ -1474,6 +1504,7 @@ bool display_init_kb(void) {
+@@ -1474,6 +1507,7 @@ bool display_init_kb(void) {
      if (flash_assets_init()) {
          dprintf("[assets] index ok, %u entries\n", flash_assets_count());
          lcd_draw_flash_image(ASSET_SONIXQMK, 0, 0);
@@ -294,7 +347,14 @@ index 93ff13c1..c37a2db0 100644
      } else {
          dprintf("[assets] NO VALID INDEX at 0x%06lX -- panel stays blank.\n"
                  "[assets] provision with: ak820ctl flash write 0x%06lX flash_assets.bin\n",
-@@ -1486,8 +1517,8 @@ bool display_init_kb(void) {
+@@ -1481,13 +1515,15 @@ bool display_init_kb(void) {
+     }
+ 
+     display_backlight_init();
++    anim_pick(kb_eeconfig_get_gif_slot());
++    display_home();   /* after the splash */
+ 
+     /* Stored clock format, else the compile-time default (24h). Raw
       * assignment: the dashboard has not been drawn yet, so there is nothing
       * to relayout. */
      uint8_t cm;
@@ -305,7 +365,7 @@ index 93ff13c1..c37a2db0 100644
  
      bool res = display_init_user();
      if (res)
-@@ -1751,6 +1782,7 @@ static bool batt_bulb_stale(void) {
+@@ -1751,6 +1787,7 @@ static bool batt_bulb_stale(void) {
  }
  
  static void draw_battery(bool force) {
@@ -313,7 +373,7 @@ index 93ff13c1..c37a2db0 100644
      static bool     last_chrg  = false;
      /* A byte each where a value fits one (the panel is 128 px wide): the dev
       * build's RAM floor (P4, codex). */
-@@ -2982,7 +3014,7 @@ static void gq_reset(void) { gq_n = gq_i = 0; }
+@@ -2982,7 +3019,7 @@ static void gq_reset(void) { gq_n = gq_i = 0; }
  static bool gq_pending(void) { return gq_i < gq_n; }
  
  bool display_bus_idle(void) {
@@ -322,7 +382,7 @@ index 93ff13c1..c37a2db0 100644
  }
  
  static void shadow_invalidate(void) {
-@@ -3030,6 +3062,11 @@ static void pump_bus_busy(bool *blocked, uint32_t *since) {
+@@ -3030,6 +3067,11 @@ static void pump_bus_busy(bool *blocked, uint32_t *since) {
   * the deferring housekeeping pass forever, freezing every band.
   * pump_bus_busy() bounds it. */
  static void pump_one_queued(bool *blocked, uint32_t *since) {
@@ -334,7 +394,7 @@ index 93ff13c1..c37a2db0 100644
      if (lq_pending()) {
          if (!lcd_draw_flash_glyph_try(FONT_STATUS, lq[lq_i].c, lq[lq_i].x, LOCK_Y)) {
              pump_bus_busy(blocked, since);
-@@ -3058,10 +3095,11 @@ static void restore_done(void);
+@@ -3058,10 +3100,11 @@ static void restore_done(void);
   * restore dispatch used to return before the queue drain, so the restore
   * drains the queues itself. */
  static void residual_step(bool *blocked, uint32_t *since) {
@@ -347,16 +407,25 @@ index 93ff13c1..c37a2db0 100644
          .batt      = batt_dirty || batt_bulb_stale(),
          .logo_os   = logo_os_stale,
          .logo_conn = logo_conn_stale,
-@@ -3108,7 +3146,7 @@ static void display_loss(void) {
+@@ -3108,7 +3151,8 @@ static void display_loss(void) {
      menu_note_loss();
      if (a & PO_ACT_RESET_BUFFERS) menu_screen_invalidate();
      if (a & PO_ACT_DEBUG_ENTER) debug_page_invalidate();
 -    if (a & PO_ACT_ANIM_STOP) anim_toggle();   /* its stop hands the panel back (display_anim_end) */
++    if (OWNER_IS(PANEL_UPLOAD)) menu_invalidate();   /* its slots, on the same scheduler */
 +    if (a & PO_ACT_ANIM_STOP) anim_lost();   /* sent again, or stopped: its stop hands the panel back (display_anim_end) */
      dprintf("[display] a blit was given up: owner %u repairs\n", (unsigned)po_owner());
  }
  
-@@ -3184,6 +3222,7 @@ void display_blit_pump(void) {
+@@ -3137,6 +3181,7 @@ void display_blit_pump(void) {
+             debug_done_note();   /* C10: the completed generation catches up as it happens */
+ #endif
+             return;
++        case PANEL_UPLOAD:
+         case PANEL_MENU:
+             /* The menu's one bounded operation (C3), the same recovery. */
+             if (lcd_blit_busy()) { pump_bus_busy(&blocked, &blocked_since); return; }
+@@ -3184,6 +3229,7 @@ void display_blit_pump(void) {
  static void display_queue_discard(void) {
      gq_reset();
      shadow_invalidate();
@@ -364,7 +433,7 @@ index 93ff13c1..c37a2db0 100644
      /* The labels' queue too, and the lock band is blank (or under the
       * splash): forget it here, beside the shadows, never on a queue's
       * ordinary completion, or a Caps-off would skip its clear. */
-@@ -3787,6 +3826,71 @@ void display_second_edge_task(void) {
+@@ -3787,6 +3833,71 @@ void display_second_edge_task(void) {
      }
  }
  
@@ -436,7 +505,16 @@ index 93ff13c1..c37a2db0 100644
  void display_housekeeping_task(void) {
      if (!display_housekeeping_task_user())
          return;
-@@ -3810,6 +3914,12 @@ void display_housekeeping_task(void) {
+@@ -3794,7 +3905,7 @@ void display_housekeeping_task(void) {
+ 
+     if (OWNER_IS(PANEL_ANIM)) return;   // animation owns the bus
+     if (OWNER_IS(PANEL_DEBUG)) { DPROBE(DP_DEBUG_PAGE, draw_debug_page()); return; }   // Fn+D owns the panel
+-    if (OWNER_IS(PANEL_MENU)) return;   // the menu paints from the pump (menu_pump)
++    if (OWNER_IS(PANEL_MENU) || OWNER_IS(PANEL_UPLOAD)) return;   // the menu paints from the pump (menu_pump)
+     /* The restore owns the panel too, one step per main-loop pass from
+      * display_blit_pump(). A 10 Hz tick landing inside it would paint into a
+      * clear band still sweeping down, or run draw_locks(false) and collapse the
+@@ -3810,6 +3921,12 @@ void display_housekeeping_task(void) {
       * watchdog does not save you. */
      if (po_restoring()) return;
  
@@ -449,7 +527,7 @@ index 93ff13c1..c37a2db0 100644
      if (splash_cleared) {
          /* A queued line is mid-paint: let the pump finish before any owner
           * draws or diffs. The pump completes a worst-case line in ~50 ms at
-@@ -3905,7 +4015,7 @@ void display_draw_2_4_g_logo(void) {
+@@ -3905,7 +4022,7 @@ void display_draw_2_4_g_logo(void) {
   * settled only if the painted generation reached the wake's target (a later
   * correction is wake_paint_step()'s, once the dashboard paints again). */
  static void restore_done(void) {
@@ -458,7 +536,15 @@ index 93ff13c1..c37a2db0 100644
          logo_os_stale || logo_conn_stale || po_damaged())
          po_note_fail(PO_FAIL_EARLY_DONE);
      wake_batt_due = false;
-@@ -3964,10 +4074,15 @@ bool display_anim_begin(void) {
+@@ -3947,6 +4064,7 @@ static void po_apply(uint16_t a) {
+     /* The menu's side: the input cleared, its screen opened, an injected loss
+      * that was dropped ended (menu_ops.c). */
+     menu_ops_apply(a, dropped, timer_read32());
++    if (a & PO_ACT_UPLOAD_OPEN) upload_open();
+     /* C7: published after the setup, read by the PWM ISR. */
+     menu_visibility = po_visible();
+ }
+@@ -3964,10 +4082,86 @@ bool display_anim_begin(void) {
      return true;
  }
  
@@ -469,12 +555,83 @@ index 93ff13c1..c37a2db0 100644
      (void)display_po_event(PO_EV_ANIM_STOP);
  }
  
++/* The upload screen. It ends UPLOAD_DONE_MS after a finished one, at once after
++ * one stopped, or by itself when the host falls silent (a pulled cable, a
++ * closed page). The dashboard draws from the memory being written, so it only
++ * comes back once the chip is idle. */
++#define UPLOAD_DONE_MS   1500u
++#define UPLOAD_SILENT_MS 6000u
++static uint32_t upload_at;
++static uint16_t upload_left;   /* how long after upload_at it goes */
++static bool     upload_full;
++void display_upload(uint8_t percent, uint8_t slot) {
++    upload_set(percent, slot);
++    upload_at   = timer_read32();
++    upload_left = UPLOAD_SILENT_MS;
++    upload_full = percent >= 100u;
++    if (OWNER_IS(PANEL_UPLOAD)) ms_retarget();
++    else (void)display_po_event(PO_EV_UPLOAD_START);
++}
++void display_upload_end(void) {
++    if (!OWNER_IS(PANEL_UPLOAD)) return;
++    upload_at   = timer_read32();
++    upload_left = upload_full ? UPLOAD_DONE_MS : 0;
++}
++void display_upload_task(void) {
++    if (!OWNER_IS(PANEL_UPLOAD) || timer_elapsed32(upload_at) < upload_left || lcd_blit_busy() || flash_busy()) return;
++    (void)display_po_event(PO_EV_UPLOAD_STOP);
++    display_home();
++}
++
++/* The home screens. Fn and the knob go from the clock to the GIF (where there
++ * is one), Configuration, and the clock again. The one the user leaves showing
++ * for HOME_SETTLE_MS is the home screen, kept over a power-off: the menu's
++ * timeout, an upload's end and the boot go back to it. A screen passed on the
++ * way to another never is. */
++#define HOME_SETTLE_MS 5000u
++static uint32_t home_at;
++static bool     home_armed;   /* the user moved at home_at */
++static bool     home_owed;    /* a GIF to go back to, once it can be shown */
++void display_screen_moved(void) {
++    home_owed  = false;
++    home_armed = true;
++    home_at    = timer_read32();
++    note_message();   /* seen for a moment in Lights out too */
++}
++bool display_screen_next(void) {
++    home_owed = home_armed = false;
++    if (OWNER_IS(PANEL_ANIM)) { anim_stop(); return false; }
++    if (!OWNER_IS(PANEL_DASH) || power_reserve() || anim_show(false) != GIF_SHOWN) return false;
++    display_screen_moved();
++    return true;
++}
++void display_home(void) { home_owed = kb_eeconfig_get_home_gif(); }
++void display_home_task(void) {
++    if (home_armed && timer_elapsed32(home_at) >= HOME_SETTLE_MS) {
++        home_armed = false;
++        if (po_session() == SESSION_NONE && (OWNER_IS(PANEL_DASH) || OWNER_IS(PANEL_ANIM)))
++            kb_eeconfig_set_home(OWNER_IS(PANEL_ANIM), anim_picked());
++    }
++    if (!home_owed || !po_anim_admissible() || power_reserve()) return;
++    gif_show_t r = anim_show(false);
++    if (r == GIF_BUSY) return;   /* being written: once it is done */
++    home_owed = false;
++    if (r == GIF_SHOWN) splash_cleared = true;   /* the boot's: the clock never painted over the splash */
++}
++/* A host is about to write: the GIF stops, its writes being refused under one,
++ * and comes back afterwards. */
++void display_gif_pause(void) {
++    if (!OWNER_IS(PANEL_ANIM)) return;
++    anim_stop();
++    home_owed = true;
++}
++
 +bool display_gif_showing(void) { return OWNER_IS(PANEL_ANIM); }
 +
  bool display_panel_lit_for_owner(void) { return po_panel_lit_for_owner(); }
  
  /* The reserve's (power.c): whatever holds the panel lit let go, as its own
-@@ -3978,6 +4093,7 @@ bool display_owner_close(void) {
+@@ -3978,6 +4172,7 @@ bool display_owner_close(void) {
      uint16_t a;
      if (po_session() != SESSION_NONE)  a = display_po_event(PO_EV_CLOSE);
      else if (OWNER_IS(PANEL_DEBUG))    a = display_po_event(PO_EV_DBG_PAGE);
@@ -483,7 +640,7 @@ index 93ff13c1..c37a2db0 100644
      return !(a & PO_ACT_REFUSED);
  }
 diff --git a/keyboards/a_jazz/ak820pro/graphics/display.h b/keyboards/a_jazz/ak820pro/graphics/display.h
-index 1c4b3a8f..3633176f 100644
+index 1c4b3a8f..52833e53 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/display.h
 +++ b/keyboards/a_jazz/ak820pro/graphics/display.h
 @@ -105,6 +105,9 @@ uint8_t display_music_mode_next(uint8_t music);   /* Fn+M: Elapsed, Remaining, M
@@ -496,16 +653,27 @@ index 1c4b3a8f..3633176f 100644
  #define DISPLAY_TEXT_MAX_L0 19   /* beside the icon gutter */
  #define DISPLAY_TEXT_MAX_L1 21   /* full width */
  #define DISPLAY_TEXT_MAX    DISPLAY_TEXT_MAX_L1   /* buffer size: the wider one */
-@@ -219,6 +222,7 @@ void display_set_pair_hint(int16_t pct);
+@@ -219,6 +222,18 @@ void display_set_pair_hint(int16_t pct);
  /* Boot alert: shown at near-top band priority for ~60 s (e.g. "WDT reset x1"). */
  void display_set_alert(const char *msg);
  void display_clear_alert(const char *msg);   /* only if the alert showing is still `msg` */
++/* A host is sending a GIF: its progress over the whole screen, until it is done
++ * or silent. In lcd_bus.h's terms: from FC_UNLOCK to FC_UNLOCK (hid_protocol.c). */
++void display_upload(uint8_t percent, uint8_t slot);
++void display_upload_end(void);
++void display_upload_task(void);   /* every pass */
++/* The owner's home screens (display.c): the clock, or a GIF in its place. */
++bool display_screen_next(void);   /* Fn and the knob, no menu open: true, a GIF took the clock's place; false, it is the menu's turn */
++void display_screen_moved(void);  /* the user chose what shows now: the home screen once it has stayed */
++void display_home(void);          /* back to the home screen */
++void display_home_task(void);     /* every pass */
++void display_gif_pause(void);     /* a host is about to write a GIF */
 +bool display_gif_showing(void);   /* the animation player has the panel */
  bool display_owner_close(void);   /* the menu's session or the standalone Fn+D page closed: the reserve's */   /* 0-100 = progress, <0 = off */
  
  #ifdef PARAM_OVERLAY
 diff --git a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
-index abf95ab3..6c7056ee 100644
+index abf95ab3..edfbe8e1 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
 +++ b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
 @@ -25,6 +25,8 @@
@@ -565,7 +733,24 @@ index abf95ab3..6c7056ee 100644
  #define FLASH_CHIP_SIZE     0x1000000u   // PY25Q128HA, 16MB
  
  // Write policy. The stock LCD assets below 0x1AA000 are effectively
-@@ -711,11 +712,11 @@ static bool in_anim_slot(uint32_t a, uint32_t len) {
+@@ -702,20 +703,26 @@ static inline void spi1_raw_byte(uint8_t out) {
+ // behind an explicit unlock. Our own Stage D assets live in the 3.12 MB that
+ // has been erased (0xFF) since manufacture and is always writable.
+ #define FLASH_ASSET_BASE    0x0CE0000u
+-static bool flash_unlocked = false;
++static bool     flash_unlocked = false;
++static uint32_t gif_written_at;   /* the last unlock, erase or program */
+ 
+-void flash_set_unlocked(bool on) { flash_unlocked = on; }
++/* An unlock counts as writing: without that a GIF that is the home screen
++ * plays again before the host's first erase, which is then refused. */
++void flash_set_unlocked(bool on) {
++    flash_unlocked = on;
++    if (on) gif_written_at = timer_read32();
++}
+ 
+ // Animation slots seen in stock firmware: V1.13 boot/user, V1.14 boot/user.
+ static bool in_anim_slot(uint32_t a, uint32_t len) {
      static const uint32_t slots[] = {0x1AA000u, 0x200000u, 0x38B000u, 0x540000u};
      for (uint8_t i = 0; i < 4; i++) {
          // Slots are sized generously: header + up to 132 frames. The one the
@@ -579,15 +764,7 @@ index abf95ab3..6c7056ee 100644
          if (a >= slots[i] && a + len <= end) return true;
      }
      return false;
-@@ -755,6 +756,7 @@ bool flash_busy(void) {
-  * changes. So erase and program latch flash_wip; a blit while it holds asks
-  * the chip, and one made while busy marks the screen to be repainted
-  * (blit_lost, the existing repair) once the chip reads idle. */
-+static uint32_t gif_written_at;   /* the last erase or program */
- static bool flash_wip    = false;
- static bool blit_in_wip  = false;
- /* The chip reads idle: a blit made while it was busy becomes a loss, whichever
-@@ -812,7 +814,24 @@ bool flash_erase_sector(uint32_t addr) {
+@@ -812,7 +819,24 @@ bool flash_erase_sector(uint32_t addr) {
      flash_wren();
      flash_cmd_addr(FLASH_CMD_SEC_ERASE, addr);
      gpio_write_pin(FLASH_CS, 1);
@@ -613,7 +790,7 @@ index abf95ab3..6c7056ee 100644
      return true;
  }
  
-@@ -829,9 +848,10 @@ bool flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len) {
+@@ -829,9 +853,10 @@ bool flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len) {
      if (flash_busy()) return false;
      flash_wren();
      flash_cmd_addr(FLASH_CMD_PAGE_PROG, addr);
@@ -626,7 +803,7 @@ index abf95ab3..6c7056ee 100644
      return true;
  }
  
-@@ -842,9 +862,15 @@ bool flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len) {
+@@ -842,9 +867,15 @@ bool flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len) {
  uint32_t flash_crc32_acc(uint32_t crc, uint32_t addr, uint32_t len) {
      lcd_flash_init();
      flash_cmd_addr(FLASH_CMD_READ, addr);
@@ -645,7 +822,7 @@ index abf95ab3..6c7056ee 100644
      }
      gpio_write_pin(FLASH_CS, 1);
      return crc;
-@@ -1558,18 +1584,23 @@ void lcd_blit_stats(lcd_blit_stats_t *out) {
+@@ -1558,18 +1589,23 @@ void lcd_blit_stats(lcd_blit_stats_t *out) {
  // ---------------------------------------------------------------------------
  // Animation player
  // ---------------------------------------------------------------------------
@@ -662,7 +839,7 @@ index abf95ab3..6c7056ee 100644
 -    anim_count = hdr > ANIM_MAX ? 0 : hdr;
 -    return anim_count != 0;
 +static bool     anim_on = false;
-+static uint8_t  anim_slot, anim_idx, anim_count, anim_filled;   /* filled: a bit per slot, as of the start */
++static uint8_t  anim_slot, anim_idx, anim_count;
 +static uint8_t  anim_losses;                                    /* pictures given up in a row */
 +static uint16_t anim_ms;                                        /* the picture's time */
 +static uint32_t anim_at;                                        /* when it was sent */
@@ -681,7 +858,7 @@ index abf95ab3..6c7056ee 100644
  }
  
  // True while the flash-animation player owns the bus. The bit-banged RTC I2C (SCL=A14,
-@@ -1599,47 +1630,87 @@ void lcd_blit_flash_probe(uint32_t src, uint16_t w, uint16_t h) {
+@@ -1599,47 +1635,85 @@ void lcd_blit_flash_probe(uint32_t src, uint16_t w, uint16_t h) {
      gpio_write_pin(FLASH_CS, 1); cs(1);
  }
  
@@ -694,11 +871,9 @@ index abf95ab3..6c7056ee 100644
 +    blit_arm(gif_picture(anim_slot, anim_idx));
 +}
 +
-+/* The menu's Show GIF, or the ANIM_TOG key over the dashboard. Everything is
-+ * looked at before the panel changes hands, so a refusal shows nothing. */
-+gif_show_t anim_show(bool from_menu) {
-+    if (anim_on) return GIF_SHOWN;
-+    if (!from_menu && !display_anim_admissible()) return GIF_BUSY;
++bool flash_host_writing(void) { return flash_unlocked && timer_elapsed32(gif_written_at) < 3000u; }
++
++uint8_t gif_filled(void) {
      lcd_flash_init();
 -    if (!anim_on) {
 -        /* Check the slot BEFORE disturbing anything. This used to pause the
@@ -736,16 +911,29 @@ index abf95ab3..6c7056ee 100644
 -        display_anim_end();                 // the panel back to the dashboard, a restore from band 1
 -    }
 +    /* A host is replacing a GIF: it would find its writes refused. */
-+    if (flash_busy() || (flash_unlocked && timer_elapsed32(gif_written_at) < 3000u)) return GIF_BUSY;
-+    uint8_t counts[GIF_SLOTS];
-+    anim_filled = 0;
++    if (flash_busy() || flash_host_writing()) return GIF_FILLED_BUSY;
++    uint8_t m = 0;
 +    for (uint8_t s = 0; s < GIF_SLOTS; s++)
-+        if ((counts[s] = gif_info(s, NULL))) anim_filled |= (uint8_t)(1u << s);
-+    if (!anim_filled) return GIF_NONE;
-+    while (!(anim_filled & (1u << anim_slot))) anim_slot = (uint8_t)((anim_slot + 1u) % GIF_SLOTS);   /* the last one shown, or the next */
++        if (gif_info(s, NULL)) m |= (uint8_t)(1u << s);
++    return m;
++}
++void    anim_pick(uint8_t slot) { if (!anim_on && slot < GIF_SLOTS) anim_slot = slot; }
++uint8_t anim_picked(void) { return anim_slot; }
++
++/* The menu's Show GIF, or the GIF as a home screen over the dashboard. All is
++ * looked at before the panel changes hands, so a refusal shows nothing. */
++gif_show_t anim_show(bool from_menu) {
++    if (anim_on) return GIF_SHOWN;
++    if (!from_menu && !display_anim_admissible()) return GIF_BUSY;
++    uint8_t filled = gif_filled();
++    if (filled & GIF_FILLED_BUSY) return GIF_BUSY;
++    if (!filled) return GIF_NONE;
++    while (!(filled & (1u << anim_slot))) anim_slot = (uint8_t)((anim_slot + 1u) % GIF_SLOTS);   /* the last one shown, or the next */
++    uint8_t count = gif_info(anim_slot, NULL);
++    if (!count) return GIF_NONE;
 +    if (!(from_menu ? display_gif_begin() : display_anim_begin())) return GIF_BUSY;
 +    set_madctl(MADCTL_ANIM);
-+    anim_count  = counts[anim_slot];
++    anim_count  = count;
 +    anim_idx    = 0;
 +    anim_losses = 0;
 +    anim_on     = true;
@@ -766,26 +954,12 @@ index abf95ab3..6c7056ee 100644
 +    // last frame's completion, so the dashboard's spiSend path is ready again.
 +    set_madctl(MADCTL_DASH);             // restore dashboard orientation
 +    display_anim_end();                 // the panel back to the dashboard, a restore from band 1
-+}
+ }
+-// Called from the 10 Hz housekeeping slot, so one frame per 100 ms.
 +
 +void anim_toggle(void) {
 +    if (anim_on) anim_stop();
 +    else (void)anim_show(false);
- }
--// Called from the 10 Hz housekeeping slot, so one frame per 100 ms.
-+
-+/* The knob's turn: the next filled slot either way. Nothing is written while
-+ * one plays, so the start's look at the slots still holds. */
-+bool anim_many(void) { return anim_on && (anim_filled & (anim_filled - 1u)) != 0; }
-+void anim_turn(int8_t dir) {
-+    if (!anim_many()) return;
-+    do anim_slot = (uint8_t)((anim_slot + (dir > 0 ? 1u : GIF_SLOTS - 1u)) % GIF_SLOTS);
-+    while (!(anim_filled & (1u << anim_slot)));
-+    lcd_blit_wait();
-+    anim_count = gif_info(anim_slot, NULL);
-+    anim_idx   = 0;
-+    if (!anim_count) { anim_stop(); return; }
-+    anim_frame();
 +}
 +
 +/* A picture given up (display_loss()): sent again, a few times in a row. */
@@ -795,25 +969,26 @@ index abf95ab3..6c7056ee 100644
 +}
 +
 +/* Every pass: each picture has its own time, and a still one is sent once. A
-+ * dark screen ends it (the idle ladder, or the screen key), so it never holds
-+ * up a sleep; what comes back is the dashboard. */
++ * dark screen (the idle ladder, the screen key, a wake's hold) holds it where it
++ * is, so it never holds up a sleep: the panel keeps its picture, and it goes on
++ * from there once lit. */
  void anim_task(void) {
 -    if (!anim_on || !blit_done) return;     // previous frame still in flight
 -    anim_idx = (uint8_t)((anim_idx + 1) % anim_count);
 -    blit_arm(ANIM_BASE + ANIM_HDR + (uint32_t)anim_idx * ANIM_STRIDE);
 +    if (!anim_on) return;
-+    if (!display_backlight_effective()) { anim_stop(); return; }
 +    if (!blit_done || blit_lost) return;     // in flight, or its loss not handled yet
++    if (!display_backlight_effective()) return;
 +    if (anim_count < 2u || timer_elapsed32(anim_at) < anim_ms) return;
 +    anim_losses = 0;
 +    anim_idx    = (uint8_t)((anim_idx + 1u) % anim_count);
 +    anim_frame();
  }
 diff --git a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h
-index 2ebbe583..43b8c854 100644
+index 2ebbe583..557d3fb4 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h
 +++ b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.h
-@@ -23,6 +23,15 @@ bool lcd_flipped(void);
+@@ -23,6 +23,17 @@ bool lcd_flipped(void);
  void lcd_set_flipped(bool flipped);
  
  // Flash-animation player (interrupt-driven DMA; pauses the dashboard, borrows the bus).
@@ -821,15 +996,17 @@ index 2ebbe583..43b8c854 100644
 +enum { GIF_SLOTS = 3, GIF_FRAMES = 81 };
 +typedef enum { GIF_SHOWN = 0, GIF_NONE, GIF_BUSY } gif_show_t;
 +uint8_t    gif_info(uint8_t slot, uint8_t id[4]);
++uint8_t    gif_filled(void);             /* a bit per slot; GIF_FILLED_BUSY: the memory is being written */
++#define GIF_FILLED_BUSY 0x80u
 +gif_show_t anim_show(bool from_menu);
++void       anim_pick(uint8_t slot);      /* the one anim_show() shows, while none plays */
++uint8_t    anim_picked(void);
 +void       anim_stop(void);
-+void       anim_turn(int8_t dir);
-+bool       anim_many(void);
 +void       anim_lost(void);
  void anim_toggle(void);
  void anim_task(void);
  // True while the animation owns the bus; suspend RTC I2C polling then (shared port A).
-@@ -106,6 +115,7 @@ uint16_t lcd_font_height(uint16_t font_id);
+@@ -106,6 +117,7 @@ uint16_t lcd_font_height(uint16_t font_id);
  
  bool     flash_busy(void);
  bool     flash_erase_sector(uint32_t addr);                              // 4K
@@ -837,6 +1014,14 @@ index 2ebbe583..43b8c854 100644
  bool     flash_page_program(uint32_t addr, const uint8_t *src, uint32_t len);
  void     flash_read_bytes(uint32_t addr, uint8_t *dst, uint32_t len);
  uint32_t flash_crc32(uint32_t addr, uint32_t len);
+@@ -118,6 +130,7 @@ uint32_t flash_jedec_id(void);
+ // only dump of them has read damage, so they cannot be restored.
+ bool     flash_writable(uint32_t addr, uint32_t len);
+ void     flash_set_unlocked(bool on);
++bool     flash_host_writing(void);   /* a host has it unlocked and wrote a moment ago */
+ 
+ // --- flash-resident assets (Stage D) ----------------------------------------
+ // Uploaded by `ak820ctl flash write 0x0CE0000 flash_assets.bin`. The asset
 diff --git a/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h b/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h
 new file mode 100644
 index 00000000..9288994e
@@ -1462,10 +1647,18 @@ index 00000000..687ca5be
 +bool theme_pending(void);
 +bool theme_step(void);               /* one cell or one clear band; false: the bus is busy */
 diff --git a/keyboards/a_jazz/ak820pro/hid_protocol.c b/keyboards/a_jazz/ak820pro/hid_protocol.c
-index 4d7c46c1..fc38c988 100644
+index 4d7c46c1..ac9bcfb9 100644
 --- a/keyboards/a_jazz/ak820pro/hid_protocol.c
 +++ b/keyboards/a_jazz/ak820pro/hid_protocol.c
-@@ -203,6 +203,11 @@ enum {
+@@ -29,6 +29,7 @@
+ #include "rgb/rowisr.h"     /* scan-only, in sub 3's reply */
+ #include "rgb/rowisr_diag.h"          /* HC_DEVHOOK op 28: the row ISR rewrite's bench diagnostics */
+ #include "menu/menu_glue.h"           /* HC_DEVHOOK op 27 */
++#include "macro.h"
+ 
+ // Apply a 7-byte time payload to the RTC:
+ //   [0]=year-2000 [1]=month [2]=day [3]=weekday [4]=hour [5]=min [6]=sec
+@@ -203,6 +204,14 @@ enum {
      FC_STATUS       = 0x07,  // -> busy[1]
      FC_UNLOCK       = 0x08,  // on[1]  (animation slots)
      FC_CRC_NEXT     = 0x09,  // continue a running CRC -> crc[4] when done
@@ -1474,10 +1667,13 @@ index 4d7c46c1..fc38c988 100644
 +    FC_STREAM       = 0x0A,  // seq[1], bytes[28] -> status, the seq it waits for; after FC_WRITE_BEGIN, which starts at 0
 +    FC_ERASE_BLOCK  = 0x0B,  // addr[3]            (32K, aligned)
 +    FC_GIF_INFO     = 0x0C,  // -> slots[1], frames[1], showing[1], 0, then for each slot count[1], id[4]
++    FC_PROGRESS     = 0x0D,  // percent[1], slot[1]: what the screen says of the upload
++    FC_MACRO_INFO   = 0x0E,  // -> macro_info()'s 10 bytes
++    FC_MACRO_READ   = 0x0F,  // offset[2] -> 28 bytes of the bank in use
      // status codes returned in data[3]
      FS_OK           = 0x00,
      FS_BUSY         = 0x01,  // chip busy -- resend this packet
-@@ -221,9 +226,9 @@ enum {
+@@ -221,9 +230,9 @@ enum {
  // thread switch, ~0.04-0.2 ms at this ISR load, so 1024 bytes were 40-200 ms
  // of main loop (the 10-31 audit, F-001; the "~0.3 ms" this said was the
  // bare-metal SPI's).
@@ -1490,7 +1686,7 @@ index 4d7c46c1..fc38c988 100644
  static uint32_t crc_addr, crc_left, crc_acc;
  
  // One chip operation a main-loop pass (F-001): a CRC slice, a page program or
-@@ -241,6 +246,7 @@ static uint32_t fw_addr  = 0;      // flash address of pg[0]
+@@ -241,6 +250,7 @@ static uint32_t fw_addr  = 0;      // flash address of pg[0]
  static uint16_t fw_fill  = 0;      // bytes buffered
  static uint8_t  fw_pg[256];
  static bool     fw_open  = false;
@@ -1498,7 +1694,7 @@ index 4d7c46c1..fc38c988 100644
  
  static uint8_t flash_flush_page(void) {
      if (!fw_fill) return FS_OK;
-@@ -253,6 +259,19 @@ static uint8_t flash_flush_page(void) {
+@@ -253,6 +263,19 @@ static uint8_t flash_flush_page(void) {
      return FS_OK;
  }
  
@@ -1518,15 +1714,18 @@ index 4d7c46c1..fc38c988 100644
  static void flash_command(uint8_t *data, uint8_t length) {
      uint8_t  cmd = data[2];
      uint8_t *p   = &data[3];
-@@ -278,6 +297,7 @@ static void flash_command(uint8_t *data, uint8_t length) {
+@@ -278,7 +301,10 @@ static void flash_command(uint8_t *data, uint8_t length) {
              return;
  
          case FC_UNLOCK:
-+            if (p[0]) anim_stop();   /* a host is about to replace a GIF: writes are refused under one */
++            if (p[0]) display_gif_pause();
++            else display_upload_end();
              flash_set_unlocked(p[0] != 0);
++            macro_reload();
              data[3] = FS_OK;
              return;
-@@ -292,7 +312,7 @@ static void flash_command(uint8_t *data, uint8_t length) {
+ 
+@@ -292,7 +318,7 @@ static void flash_command(uint8_t *data, uint8_t length) {
              // A page-aligned start keeps every later flush inside one page.
              if (a & 0xFFu)                  { data[3] = FS_BADARG;  return; }
              if (!flash_writable(a, 1))      { data[3] = FS_REFUSED; return; }
@@ -1535,7 +1734,7 @@ index 4d7c46c1..fc38c988 100644
              data[3] = FS_OK;
              return;
  
-@@ -300,19 +320,37 @@ static void flash_command(uint8_t *data, uint8_t length) {
+@@ -300,17 +326,55 @@ static void flash_command(uint8_t *data, uint8_t length) {
              if (!fw_open)                   { data[3] = FS_BADARG;  return; }
              uint8_t n = p[0];
              if (n == 0 || n > length - 4)   { data[3] = FS_BADARG;  return; }
@@ -1548,7 +1747,6 @@ index 4d7c46c1..fc38c988 100644
 -                    if (st != FS_OK) { fw_fill -= (uint16_t)(i + 1); data[3] = st; return; }
 -                }
 -            }
--            data[3] = FS_OK;
 +            data[3] = flash_feed(&p[1], n);
 +            return;
 +        }
@@ -1560,9 +1758,9 @@ index 4d7c46c1..fc38c988 100644
 +            if (st == FS_OK) fw_seq++;
 +            data[3] = st;
 +            data[4] = fw_seq;
-             return;
-         }
- 
++            return;
++        }
++
 +        case FC_ERASE_BLOCK:
 +            if (flash_pass_used || flash_busy()) { data[3] = FS_BUSY; return; }
 +            flash_pass_used = true;
@@ -1580,10 +1778,28 @@ index 4d7c46c1..fc38c988 100644
 +            for (uint8_t s = 0; s < GIF_SLOTS; s++) data[8 + s * 5] = gif_info(s, &data[9 + s * 5]);
 +            return;
 +
++        case FC_PROGRESS:
++            if (length < 5 || p[0] > 100u || p[1] >= GIF_SLOTS) { data[3] = FS_BADARG; return; }
++            display_upload(p[0], p[1]);
+             data[3] = FS_OK;
+             return;
++
++        case FC_MACRO_INFO:
++            if (length < 32) { data[3] = FS_BADARG; return; }
++            data[3] = macro_info(&data[4]) ? FS_OK : FS_BUSY;
++            return;
++
++        case FC_MACRO_READ: {
++            uint16_t off = (uint16_t)(p[0] << 8 | p[1]);
++            if (length < 32) { data[3] = FS_BADARG; return; }
++            if (flash_pass_used || flash_busy()) { data[3] = FS_BUSY; return; }
++            flash_pass_used = true;
++            data[3] = macro_read(off, &data[4], 28) ? FS_OK : FS_REFUSED;
++            return;
+         }
+ 
          case FC_WRITE_END:
-             data[3] = flash_flush_page();
-             if (data[3] == FS_OK) fw_open = false;
-@@ -383,6 +421,9 @@ enum {
+@@ -383,6 +447,9 @@ enum {
       * dur_lo]. Seconds, big-endian, 16 bits -> 18.2 h, well past any track.
       * state 0 hands the band back to the clock. */
      TEXT_PLAYBACK = 0x04,
@@ -1593,7 +1809,7 @@ index 4d7c46c1..fc38c988 100644
  };
  
  static inline bool is_text_cmd(const uint8_t *data, uint8_t length) {
-@@ -445,6 +486,12 @@ static bool text_command_inner(uint8_t *data, uint8_t length) {
+@@ -445,6 +512,12 @@ static bool text_command_inner(uint8_t *data, uint8_t length) {
                  return true;
              }
              return false;
@@ -1607,9 +1823,18 @@ index 4d7c46c1..fc38c988 100644
              display_clear_text();
              return true;
 diff --git a/keyboards/a_jazz/ak820pro/kb_eeconfig.c b/keyboards/a_jazz/ak820pro/kb_eeconfig.c
-index ae01bc81..48406181 100644
+index ae01bc81..a1e94061 100644
 --- a/keyboards/a_jazz/ak820pro/kb_eeconfig.c
 +++ b/keyboards/a_jazz/ak820pro/kb_eeconfig.c
+@@ -41,7 +41,7 @@ typedef struct __attribute__((packed)) {
+     uint8_t lcd_brightness_p1; // backlight level + 1; 0 = unset
+     uint8_t clock_mode_p1;     // bits 0-2 the clock band format (display_clock_mode) + 1, 0 = unset; bits 3-4 the Music setting (12-07, kb_eeconfig.h)
+     uint8_t batt_level_p1;     // battery level in 0.5 % steps + 1 (1..201); 0 = unset
+-    uint8_t power_mode_p1;     // power mode (power_mode_t) + 1; 0 = unset
++    uint8_t power_mode_p1;     // bits 0-2 the power mode (power_mode_t) + 1, 0 = unset; bits 4-6 the owner's home screen (PM_*)
+     uint8_t ind_locks_p1;      // the lock lights' level (0-100) + 1; 0 = unset
+     uint8_t ind_charging_p1;   // the charging light's level (0-100) + 1; 0 = unset
+     uint8_t batt_view;         // bits 0-1 the battery readout: 0 unset, 1 percent, 2 hours, 3 both (frozen; P4); bit 2 the menu's face, set Small (10-28); bit 4 Icon only (10-30)
 @@ -141,11 +141,24 @@ _Static_assert(KB_CLOCK_MODES == DISPLAY_CLOCK_MODE_COUNT && KB_CLOCK_MODES + 1u
  _Static_assert(KB_MUSIC_MODES == PLAYBACK_MUSIC_MODES && KB_MUSIC_MODES - 1u <= (KB_CLOCK_BYTE_MUSIC >> 3),
                 "the Music setting in its bits 3-4");
@@ -1672,8 +1897,55 @@ index ae01bc81..48406181 100644
  }
  
  bool kb_eeconfig_get_batt_level(uint16_t *permille) {
+@@ -196,19 +211,40 @@ void kb_eeconfig_set_batt_level(uint16_t permille) {
+     kb_mark_dirty();
+ }
+ 
++/* A byte with a spare bit set is garbage as a whole; a setter then stores the
++ * other part's default. */
++#define PM_MODE 0x07u
++#define PM_SLOT 0x30u
++#define PM_HOME 0x40u
++_Static_assert(POWER_MODE_COUNT <= PM_MODE, "the mode + 1 in the power byte's bits 0-2");
++static uint8_t pm_byte(void) {
++    uint8_t b = kb_config.power_mode_p1;
++    return (b & (uint8_t)~(PM_MODE | PM_SLOT | PM_HOME)) || (b & PM_SLOT) == PM_SLOT ? 0u : b;
++}
++static void pm_put(uint8_t b) {
++    if (kb_config.power_mode_p1 == b) return;
++    kb_config.power_mode_p1 = b;
++    kb_mark_dirty();
++}
++bool    kb_eeconfig_get_home_gif(void) { return (pm_byte() & PM_HOME) != 0; }
++uint8_t kb_eeconfig_get_gif_slot(void) { return (uint8_t)((pm_byte() & PM_SLOT) >> 4); }
++void    kb_eeconfig_set_home(bool gif, uint8_t slot) {
++    if (slot > 2u) return;
++    pm_put((uint8_t)((pm_byte() & PM_MODE) | (slot << 4) | (gif ? PM_HOME : 0u)));
++}
++
+ bool kb_eeconfig_get_power_mode(uint8_t *mode) {
+-    if (kb_config.power_mode_p1 == 0 || kb_config.power_mode_p1 > POWER_MODE_COUNT) {
++    uint8_t p1 = pm_byte() & PM_MODE;
++    if (p1 == 0 || p1 > POWER_MODE_COUNT) {
+         return false;   /* unset, or garbage */
+     }
+-    *mode = (uint8_t)(kb_config.power_mode_p1 - 1);
++    *mode = (uint8_t)(p1 - 1);
+     return true;
+ }
+ 
+ void kb_eeconfig_set_power_mode(uint8_t mode) {
+-    uint8_t p1 = (uint8_t)(mode + 1);
+-    if (kb_config.power_mode_p1 == p1) return;
+-    kb_config.power_mode_p1 = p1;
+-    kb_mark_dirty();
++    if (mode >= POWER_MODE_COUNT) return;
++    pm_put((uint8_t)((pm_byte() & (uint8_t)~PM_MODE) | (mode + 1u)));
+ }
+ 
+ static uint8_t *ind_field(uint8_t which) {
 diff --git a/keyboards/a_jazz/ak820pro/kb_eeconfig.h b/keyboards/a_jazz/ak820pro/kb_eeconfig.h
-index 72136941..a64f5f9e 100644
+index 72136941..81d3ada1 100644
 --- a/keyboards/a_jazz/ak820pro/kb_eeconfig.h
 +++ b/keyboards/a_jazz/ak820pro/kb_eeconfig.h
 @@ -49,29 +49,42 @@ void kb_eeconfig_set_clock_mode(uint8_t mode);
@@ -1723,6 +1995,19 @@ index 72136941..a64f5f9e 100644
  bool kb_eeconfig_get_batt_level(uint16_t *permille);
  void kb_eeconfig_set_batt_level(uint16_t permille);
  
+@@ -80,6 +93,12 @@ void kb_eeconfig_set_batt_level(uint16_t permille);
+ bool kb_eeconfig_get_power_mode(uint8_t *mode);
+ void kb_eeconfig_set_power_mode(uint8_t mode);
+ 
++/* The owner's home screen, in the power mode's byte (bit 6: a GIF, else the
++ * clock; bits 4-5: the GIF chosen last, 0-2). A zeroed byte reads the clock. */
++bool    kb_eeconfig_get_home_gif(void);
++uint8_t kb_eeconfig_get_gif_slot(void);
++void    kb_eeconfig_set_home(bool gif, uint8_t slot);
++
+ /* An indicator group's level (IND_LOCKS, IND_CHARGING: 0-100; the menu's
+  * Indicators). Returns false when unset or garbage -- indicators.c keeps its
+  * compile-time default. A saved 0 (Off) is distinct from unset. */
 diff --git a/keyboards/a_jazz/ak820pro/keymaps/via/keymap.c b/keyboards/a_jazz/ak820pro/keymaps/via/keymap.c
 index 09207551..c5cabf65 100644
 --- a/keyboards/a_jazz/ak820pro/keymaps/via/keymap.c
@@ -1788,8 +2073,372 @@ index 09207551..c5cabf65 100644
 +    [MACFN]   = {ENCODER_CCW_CW(LSA(KC_VOLD), LSA(KC_VOLU)) }
  };
  #endif
+diff --git a/keyboards/a_jazz/ak820pro/macro.c b/keyboards/a_jazz/ak820pro/macro.c
+new file mode 100644
+index 00000000..076ed49b
+--- /dev/null
++++ b/keyboards/a_jazz/ak820pro/macro.c
+@@ -0,0 +1,307 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/* The owner's macros: see macro.h. */
++#include "macro.h"
++
++#include <string.h>
++
++#include "quantum.h"
++#include "connection.h"
++#include "ak820pro.h"
++#include "battery.h"
++#include "power.h"
++#include "bluetooth/ch582f_ajazz.h"
++#include "graphics/display.h"
++#include "graphics/lcd_bus.h"
++
++void last_matrix_activity_trigger(void);   /* quantum/keyboard.c, not in its header */
++
++enum { HEAD = 12, ENTRY = 12, FIRST = HEAD + MACRO_SLOTS * ENTRY };
++enum { OP_TAP = 1, OP_DOWN, OP_UP, OP_WAIT, OP_TEXT };
++#define NONE         0xFFu
++#define PACE_MIN     5u
++#define CRC_STEP     256u
++#define RADIO_STUCK  3000u   /* the radio delivers nothing for this long: give up */
++#define ACTIVE_EVERY 1000u
++
++static uint16_t le16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
++static uint32_t le32(const uint8_t *p) { return le16(p) | (uint32_t)le16(p + 2) << 16; }
++
++/* The banks. Looked at a piece a pass, so no key waits for it. */
++static struct {
++    bool     done, in_crc;
++    uint8_t  next;           /* bank being looked at */
++    uint8_t  bank;           /* the one in use, NONE without */
++    uint16_t length, at;
++    uint32_t seq, crc;
++    uint16_t new_length;
++    uint32_t new_seq;
++} mem = {.bank = NONE};
++
++static uint32_t bank_at(uint8_t b) { return MACRO_BASE + b * MACRO_BANK; }
++
++static void load_task(void) {
++    if (mem.done || flash_host_writing() || lcd_blit_busy() || flash_busy()) return;
++    if (mem.next > 1u) { mem.done = true; return; }
++    if (!mem.in_crc) {
++        uint8_t h[HEAD];
++        flash_read_bytes(bank_at(mem.next), h, sizeof h);
++        mem.new_seq    = le32(h + 4);
++        mem.new_length = le16(h + 8);
++        bool ok = memcmp(h, "AKM1", 4) == 0 && h[10] == MACRO_SLOTS && mem.new_length >= FIRST && mem.new_length <= MACRO_BANK - 4u;
++        /* An older one needs no look; the difference wraps. */
++        if (ok && mem.bank != NONE && (int32_t)(mem.new_seq - mem.seq) <= 0) ok = false;
++        if (!ok) { mem.next++; return; }
++        mem.at = 0; mem.crc = 0xFFFFFFFFu; mem.in_crc = true;
++        return;
++    }
++    uint16_t n = mem.new_length - mem.at;
++    if (n > CRC_STEP) n = CRC_STEP;
++    mem.crc = flash_crc32_acc(mem.crc, bank_at(mem.next) + mem.at, n);
++    mem.at += n;
++    if (mem.at < mem.new_length) return;
++    uint8_t c[4];
++    flash_read_bytes(bank_at(mem.next) + mem.new_length, c, sizeof c);
++    if (le32(c) == ~mem.crc) { mem.bank = mem.next; mem.length = mem.new_length; mem.seq = mem.new_seq; }
++    mem.in_crc = false;
++    mem.next++;
++}
++
++/* The one that plays */
++static struct {
++    uint8_t  slot;            /* NONE: nothing plays */
++    uint8_t  mode, left, pace;
++    uint16_t pause;
++    uint16_t start, end, pos;
++    uint32_t at;              /* the last report or wait began */
++    uint16_t wait;
++    uint8_t  phase, mods, key, text;   /* a tap under way; characters left to type */
++    bool     stopping;
++    uint32_t active_at;
++    uint8_t  held_mods;       /* pressed by the macro, not by a finger */
++    uint8_t  held[25];        /* a bit for each key it holds, up to 0xC7 */
++} run = {.slot = NONE};
++static uint8_t  asked = NONE;   /* pressed before the banks were looked at */
++static uint8_t  asked_key;      /* a hold macro's key still down */
++
++static uint8_t  win[32];        /* the steps around run.pos */
++static uint16_t win_at;
++static uint8_t  win_n;
++static uint8_t step_byte(uint16_t pos) {
++    if (pos < win_at || pos >= win_at + win_n) {
++        uint16_t n = run.end - pos;
++        win_n  = n < sizeof win ? (uint8_t)n : (uint8_t)sizeof win;
++        win_at = pos;
++        flash_read_bytes(bank_at(mem.bank) + pos, win, win_n);
++    }
++    return win[pos - win_at];
++}
++
++/* What register_code() knows and this board can send; the bitmap holds them. */
++static bool key_ok(uint8_t k) { return (k >= KC_A && k <= KC_EXSEL) || (k >= KC_AUDIO_MUTE && k <= KC_LAUNCHPAD) || IS_MODIFIER_KEYCODE(k); }
++static uint8_t mods_down(uint8_t m) {
++    m &= (uint8_t)~get_mods();   /* one a finger holds stays the finger's */
++    if (m) {
++        run.held_mods |= m;
++        register_mods(m);
++    }
++    return m;
++}
++static void mods_up(uint8_t m) {
++    m &= run.held_mods;
++    if (!m) return;
++    run.held_mods &= (uint8_t)~m;
++    unregister_mods(m);
++}
++static void key_down(uint8_t k) {
++    if (!key_ok(k)) return;
++    if (IS_MODIFIER_KEYCODE(k)) { (void)mods_down(MOD_BIT(k)); return; }
++    run.held[k >> 3] |= (uint8_t)(1u << (k & 7));
++    register_code(k);
++}
++static void key_up(uint8_t k) {
++    if (!key_ok(k)) return;
++    if (IS_MODIFIER_KEYCODE(k)) { mods_up(MOD_BIT(k)); return; }
++    if (!(run.held[k >> 3] & (1u << (k & 7)))) return;
++    run.held[k >> 3] &= (uint8_t)~(1u << (k & 7));
++    unregister_code(k);
++}
++static void let_go(void) {
++    for (uint8_t i = 0; i < sizeof run.held; i++)
++        for (uint8_t b = 0; run.held[i]; b++) key_up((uint8_t)(i * 8u + b));
++    mods_up(run.held_mods);
++}
++
++static void say(const char *text) {
++#ifdef PARAM_OVERLAY
++    display_set_param_status(text);
++#else
++    (void)text;
++#endif
++}
++
++static void finish(void) {
++    let_go();
++    if (run.mode == MACRO_TOGGLE) say("Macro off");
++    run.slot = NONE;
++}
++
++static void begin(uint8_t slot) {
++    uint8_t e[ENTRY];
++    if (mem.bank == NONE) { say("No macro"); return; }
++    flash_read_bytes(bank_at(mem.bank) + HEAD + slot * ENTRY, e, sizeof e);
++    uint16_t start = le16(e), n = le16(e + 2);
++    if (!n || start < FIRST || (uint32_t)start + n > mem.length) { say("No macro"); return; }
++    memset(&run, 0, sizeof run);
++    run.slot  = slot;
++    run.start = run.pos = start;
++    run.end   = start + n;
++    run.mode  = e[7] <= MACRO_HOLD ? e[7] : MACRO_ONCE;
++    run.left  = run.mode == MACRO_TIMES && e[8] ? e[8] : 1;
++    run.pace  = e[9] < PACE_MIN ? PACE_MIN : e[9];
++    run.pause = le16(e + 10);
++    run.at = run.active_at = timer_read32();
++    win_n = 0;
++    last_matrix_activity_trigger();
++    if (run.mode == MACRO_TOGGLE) say("Macro on");
++}
++
++uint8_t macro_playing(void) { return run.slot; }
++
++void macro_reload(void) {
++    if (run.slot != NONE) finish();
++    asked = NONE;
++    memset(&mem, 0, sizeof mem);
++    mem.bank = NONE;
++}
++
++bool macro_key(uint16_t keycode, bool pressed) {
++    if (keycode < QK_MACRO || keycode >= QK_MACRO + MACRO_SLOTS) {
++        /* Esc stops any of them, the one about to take over too, and still is Esc. */
++        if (pressed && (keycode == KC_ESC || keycode == QK_BOOT)) {
++            asked = NONE;
++            if (run.slot != NONE) run.stopping = true;
++        }
++        return true;
++    }
++    uint8_t slot = (uint8_t)(keycode - QK_MACRO);
++    if (!pressed) {
++        if (run.slot == slot && run.mode == MACRO_HOLD) run.stopping = true;
++        if (asked == slot) asked_key = 0;
++        return false;
++    }
++    if (run.slot == slot) { run.stopping = true; return false; }   /* its own key stops it */
++    asked     = slot;
++    asked_key = 1;
++    if (run.slot != NONE) run.stopping = true;                     /* another one takes over */
++    return false;
++}
++
++/* The next thing to send, and how long until the one after it. */
++static void step(void) {
++    run.at   = timer_read32();
++    run.wait = run.pace;
++    switch (run.phase) {
++        case 1: run.phase = 2; key_down(run.key); return;
++        case 2:
++            key_up(run.key);
++            run.phase = run.mods ? 3 : 0;
++            return;
++        case 3: run.phase = 0; mods_up(run.mods); return;
++    }
++    if (run.stopping) { finish(); return; }
++    if (run.pos >= run.end) {   /* a round is over */
++        let_go();
++        if (run.mode == MACRO_ONCE || (run.mode == MACRO_TIMES && !--run.left) || power_reserve()) { finish(); return; }
++        run.pos = run.start;
++        if (run.pause > run.wait) run.wait = run.pause;
++        return;
++    }
++    uint8_t op = run.text ? OP_TEXT : step_byte(run.pos++);
++    uint8_t left = run.end - run.pos > 2u ? 2u : (uint8_t)(run.end - run.pos);
++    switch (op) {
++        case OP_TAP:
++            if (left < 2u) break;
++            run.mods = step_byte(run.pos++);
++            run.key  = step_byte(run.pos++);
++            goto tap;
++        case OP_DOWN:
++        case OP_UP:
++            if (left < 1u) break;
++            (op == OP_DOWN ? key_down : key_up)(step_byte(run.pos++));
++            return;
++        case OP_WAIT: {
++            if (left < 2u) break;
++            uint8_t lo = step_byte(run.pos++);
++            run.wait   = (uint16_t)(lo | step_byte(run.pos++) << 8);
++            return;
++        }
++        case OP_TEXT: {
++            if (!run.text) {
++                if (left < 1u) break;
++                run.text = step_byte(run.pos++);
++                run.wait = 0;
++                return;
++            }
++            if (left < 1u) break;
++            uint8_t c = step_byte(run.pos++) & 0x7Fu;
++            run.text--;
++            run.key  = pgm_read_byte(&ascii_to_keycode_lut[c]);
++            run.mods = pgm_read_byte(&ascii_to_shift_lut[c / 8]) >> (c % 8) & 1 ? MOD_BIT(KC_LEFT_SHIFT) : 0;
++            goto tap;
++        }
++    }
++    run.text = 0;   /* damaged or from a newer app: nothing after it means anything */
++    run.pos  = run.end;
++    return;
++tap:
++    run.mods  = mods_down(run.mods);
++    run.phase = 1;
++    if (!run.mods) { run.phase = 2; key_down(run.key); }   /* nothing to hold first */
++}
++
++void macro_task(void) {
++    load_task();
++    if (run.slot == NONE) {
++        if (asked != NONE && mem.done) {
++            uint8_t slot = asked;
++            asked = NONE;
++            begin(slot);
++            if (run.slot != NONE && run.mode == MACRO_HOLD && !asked_key) run.stopping = true;
++        }
++        return;
++    }
++    if (flash_host_writing()) { finish(); return; }
++    bool radio = connection_get_host() != CONNECTION_HOST_USB;
++    if (!radio && !battery_usb_configured()) { finish(); return; }   /* the computer sleeps, or the cable is out */
++    if (!power_reserve() && timer_elapsed32(run.active_at) >= ACTIVE_EVERY) {
++        run.active_at = timer_read32();
++        last_matrix_activity_trigger();   /* no sleep in the middle of one */
++    }
++    /* A stop cuts a wait short, not a tap under way. */
++    uint32_t since = timer_elapsed32(run.at);
++    if (since < run.wait && !(run.stopping && !run.phase)) return;
++    /* The radio's queue merges reports when it fills up, so one at a time. */
++    if (radio && !ch582_tx_idle()) {
++        if (since >= (uint32_t)run.wait + RADIO_STUCK) finish();
++        return;
++    }
++    step();
++}
++
++bool macro_info(uint8_t out[10]) {
++    if (!mem.done) return false;
++    out[0] = 1;
++    out[1] = MACRO_SLOTS;
++    out[2] = mem.bank;
++    out[3] = run.slot;
++    for (uint8_t i = 0; i < 4; i++) out[4 + i] = (uint8_t)(mem.seq >> (8 * i));
++    out[8] = (uint8_t)mem.length;
++    out[9] = (uint8_t)(mem.length >> 8);
++    return true;
++}
++
++bool macro_read(uint16_t offset, uint8_t *out, uint8_t n) {
++    if (!mem.done || mem.bank == NONE || (uint32_t)offset + n > MACRO_BANK) return false;
++    flash_read_bytes(bank_at(mem.bank) + offset, out, n);
++    return true;
++}
+diff --git a/keyboards/a_jazz/ak820pro/macro.h b/keyboards/a_jazz/ak820pro/macro.h
+new file mode 100644
+index 00000000..ee0c1072
+--- /dev/null
++++ b/keyboards/a_jazz/ak820pro/macro.h
+@@ -0,0 +1,45 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++#pragma once
++
++#include <stdbool.h>
++#include <stdint.h>
++
++/* The owner's macros. VIA's macro buffer has 18 bytes left (config.h) and its
++ * player holds the main loop until the last key, which the watchdog would end,
++ * so these live in the screen's flash, between the GIFs' headers and their
++ * pictures, and play one step a pass. The keys are QMK's own MC_0 to MC_15.
++ *
++ * Two banks: the web app writes the one not in use and the newer good one
++ * counts, so a save cut short leaves the macros as they were.
++ *
++ *   0  "AKM1"
++ *   4  sequence, u32: the higher one is the newer
++ *   8  length, u16: everything before the checksum
++ *  10  slots (16), 0
++ *  12  16 entries of 12 bytes: steps' offset u16 and length u16, name's offset
++ *      u16 and length u8, how it plays (MACRO_ONCE...), times u8, pace u8 (ms
++ *      after each report), pause u16 (ms between rounds)
++ *  204 steps and names
++ *  length  CRC32 of all that. All little-endian.
++ *
++ * Steps: 1 mods key   tap a key with these held
++ *        2 key / 3 key   press / let go
++ *        4 ms(2)      wait
++ *        5 n chars    type ASCII on a US layout */
++#define MACRO_SLOTS 16u
++#define MACRO_BASE  0x0543000u
++#define MACRO_BANK  0x2000u
++enum { MACRO_ONCE, MACRO_TIMES, MACRO_TOGGLE, MACRO_HOLD };
++
++/* Every key event, from process_record_kb. False: it was a macro's key. */
++bool macro_key(uint16_t keycode, bool pressed);
++/* Every pass. */
++void macro_task(void);
++/* The memory is about to change, or has: stop at once and look again after. */
++void macro_reload(void);
++/* The slot playing, or 0xFF. */
++uint8_t macro_playing(void);
++/* For the web app; false while the banks are still being looked at.
++ * out: version, slots, bank in use (0xFF none), slot playing, sequence u32, length u16. */
++bool macro_info(uint8_t out[10]);
++bool macro_read(uint16_t offset, uint8_t *out, uint8_t n);
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu.c b/keyboards/a_jazz/ak820pro/menu/menu.c
-index c7827c59..99daeae0 100644
+index c7827c59..cfc59364 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu.c
 @@ -1,9 +1,9 @@
@@ -1826,7 +2475,7 @@ index c7827c59..99daeae0 100644
      N_DEFAULTS,                                                 /* 58: Reset settings (JD, 10-27), its confirm as a frame */
      N_PROBE, N_PROW,                                            /* 59-60: dev builds' Floor probe (11-04; the Write test's, 10-27 to 11-04); a row's index in val */
 -    N_FONT, N_FOPT,                                             /* 61-62: Font (10-28), its page; an option, its face in val */
-+    N_GIF, N_FREE62,                                            /* 61-62: Font's until the owner's menu; 61 is Show GIF now */
++    N_GIF, N_GIFOPT,                                            /* 61-62: Font's until the owner's menu; Show GIF, and a saved GIF, its slot in val */
      N_BV3,                                                      /* 63: Battery's fourth readout, Icon only (JD, 10-27) */
      N_COUNT
  };
@@ -2314,7 +2963,7 @@ index c7827c59..99daeae0 100644
   * (prof_write_failed() at the last tick, so its rise says so) and, bits
   * 2-7, the 128 ms tick of the last read. A row's first need after it's
   * stale reads it afresh, so nothing is read on pages without these rows. */
-@@ -528,50 +273,22 @@ static uint8_t effects(void) {
+@@ -528,50 +273,36 @@ static uint8_t effects(void) {
  }
  static uint8_t pfs_saved(void);
  static uint8_t pfs_nth(uint8_t k);
@@ -2324,10 +2973,19 @@ index c7827c59..99daeae0 100644
 -static const char *const pr_colours[3]      = {"Red", "Green", "Blue"};
 -static void pr_leave(void);   /* with the page's other functions, before activate() */
 -#endif
++/* Show GIF's list: the filled slots as it opened. */
++static uint8_t gifs, gif_pick;
++static uint8_t gif_count(void) { return (uint8_t)((gifs & 1u) + ((gifs >> 1) & 1u) + ((gifs >> 2) & 1u)); }
++static uint8_t gif_nth(uint8_t k) {
++    for (uint8_t s = 0; s < 3u; s++)
++        if (((gifs >> s) & 1u) && !k--) return s;
++    return 3;
++}
  static uint8_t row_count(uint8_t node) {
 -#ifdef MENU_PROBE
 -    if (node == N_PROBE) return PR_ROWS;
 -#endif
++    if (node == N_GIF) return (uint8_t)(1u + gif_count());
      if (node == N_EFFECT) return (uint8_t)(1u + effects());
      if (node == N_LIGHTS) return 3;
      if (node == N_PROFILES) return (uint8_t)(2u + pfs_saved());   /* P5d: Back, the saved slots, Save new */
@@ -2348,7 +3006,8 @@ index c7827c59..99daeae0 100644
 +        return node == N_EFFECT ? N_EFFOPT : node == N_LIGHTS ? N_LTSOPT : i <= MUSIC_ROWS ? N_MOPT : N_NONE;
      }
 -    if (node == N_MUSIC) {   /* 12-07: an option's value in val, PLAYBACK_MUSIC_* (the page's order) */
--        if (!i) return N_BACK;
++    if (node == N_GIF) {
+         if (!i) return N_BACK;
 -        *val = (uint8_t)(i - 1u);
 -        return i <= MUSIC_ROWS ? N_MOPT : N_NONE;
 -    }
@@ -2357,7 +3016,9 @@ index c7827c59..99daeae0 100644
 -        if (i > 3u) return N_NONE;
 -        *val = font_opt[i - 1u];
 -        return N_FOPT;
--    }
++        *val = gif_nth((uint8_t)(i - 1u));
++        return *val < 3u ? N_GIFOPT : N_NONE;
+     }
 -#ifdef MENU_PROBE
 -    if (node == N_PROBE) {
 -        if (!i) return N_BACK;
@@ -2368,7 +3029,7 @@ index c7827c59..99daeae0 100644
      if (node == N_PROFILES) {   /* P5d: row i the (i - 1)th saved slot, its slot in val; then Save new */
          if (!i) return N_BACK;
          uint8_t s = pfs_nth((uint8_t)(i - 1u));
-@@ -593,19 +310,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
+@@ -593,19 +324,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
  static bool is_topic(uint8_t node) { return node == N_TOPIC0; }
  static bool is_list(uint8_t node) {
      return node == N_TOP || node == N_DIAG || node == N_HELP || node == N_LIGHT || node == N_IND || node == N_CONN ||
@@ -2387,11 +3048,11 @@ index c7827c59..99daeae0 100644
 -           bv_row(node) >= 0 || node == N_CLK4 || node == N_CLK5 || is_pslot(node) || node == N_FOPT || node == N_MOPT;
 -}
 +static bool is_preview(uint8_t node) { return node == N_EFFECT || node == N_LIGHTS; }   /* P1b's previewing choices */
-+static bool is_choice(uint8_t node) { return node == N_POWER || node == N_BATT || node == N_MUSIC || is_preview(node); }
++static bool is_choice(uint8_t node) { return node == N_POWER || node == N_BATT || node == N_MUSIC || node == N_GIF || is_preview(node); }
  static bool is_ind_editor(uint8_t node) { return node == N_LOCKS || node == N_CHGL; }   /* P2a */
  static bool is_editor(uint8_t node) { return node == N_SCREEN || (node >= N_BRIGHT && node <= N_SPEED) || is_ind_editor(node); }
  static bool is_confirm(uint8_t node) {   /* the confirm geometry's pages */
-@@ -627,7 +336,6 @@ static uint8_t field_of(uint8_t node) {
+@@ -627,7 +350,6 @@ static uint8_t field_of(uint8_t node) {
          case N_SCREEN: return ME_LCD;
          case N_LOCKS:  return ME_LOCKS;
          case N_CHGL:   return ME_CHG;
@@ -2399,7 +3060,7 @@ index c7827c59..99daeae0 100644
          default:       return ME_NONE;
      }
  }
-@@ -638,252 +346,136 @@ static int8_t effect_index(uint8_t mode) {
+@@ -638,252 +360,140 @@ static int8_t effect_index(uint8_t mode) {
  }
  /* An option's value: the effect's mode, or Lights' enable. */
  static uint8_t option_value(uint8_t node, uint8_t val) { return node == N_EFFOPT ? env_effect_mode(val) : val; }
@@ -2436,6 +3097,9 @@ index c7827c59..99daeae0 100644
 -        if (clock_enum[i] == model_clock) return (uint8_t)(1u + i);
 +    if (node == N_BATT) return batt_row();
 +    if (node == N_MUSIC) return (uint8_t)(1u + music_row(model_music));
++    if (node == N_GIF)   /* the one shown last, or the first */
++        for (uint8_t i = 0; i < gif_count(); i++)
++            if (gif_nth(i) == env_gif_slot()) return (uint8_t)(1u + i);
      return 1;
  }
  
@@ -2691,7 +3355,7 @@ index c7827c59..99daeae0 100644
 +enum { T_TOP = 1, T_POWER, T_CLOCK, T_DIAG, T_HELP, T_ABOUT, T_TOPIC0, T_RESET,
 +       T_LIGHT, T_SCREEN, T_EFFECT, T_BRIGHT, T_HUE, T_SAT, T_SPEED, T_SECOND, T_LIGHTS,
 +       T_BOOT, T_IND, T_CONN, T_LOCKS, T_CHGL, T_PAIRING, T_BATT, T_PROFILES, T_PSAVE, T_PDELETE, T_PRENAME,
-+       T_DEFAULTS, T_MORE, T_MUSIC,
++       T_DEFAULTS, T_MORE, T_MUSIC, T_GIF,
 +       T_FLASH,   /* from here: a message for a moment, with no icon */
 +       T_SAVED = T_FLASH, T_CANCELLED, T_RESET_DONE, T_NOW_BT1, T_NOW_BT2, T_NOW_BT3,
 +       T_ALREADY_BT1, T_ALREADY_BT2, T_ALREADY_BT3, T_PAIR_STOPPED, T_LOADED, T_LOADED_NOFX, T_DELETED, T_RENAMED,
@@ -2706,7 +3370,7 @@ index c7827c59..99daeae0 100644
 +    [T_SPEED] = "Speed", [T_SECOND] = "Second color", [T_LIGHTS] = "Lights", [T_BOOT] = "Bootloader",
 +    [T_IND] = "Indicators", [T_CONN] = "Connection", [T_LOCKS] = "Lock LEDs", [T_CHGL] = "Charging",
 +    [T_PAIRING] = "Pairing", [T_BATT] = "Battery", [T_PROFILES] = "Profiles", [T_PSAVE] = "Save here",
-+    [T_PDELETE] = "Delete", [T_PRENAME] = "Rename", [T_DEFAULTS] = "Reset", [T_MORE] = "Credits", [T_MUSIC] = "Music",
++    [T_PDELETE] = "Delete", [T_PRENAME] = "Rename", [T_DEFAULTS] = "Reset", [T_MORE] = "Credits", [T_MUSIC] = "Music", [T_GIF] = "Show GIF",
 +    [T_SAVED] = "Saved", [T_CANCELLED] = "Cancelled", [T_RESET_DONE] = "Counters reset", [T_NOW_BT1] = "Now on BT1",
 +    [T_NOW_BT2] = "Now on BT2", [T_NOW_BT3] = "Now on BT3", [T_ALREADY_BT1] = "Already on BT1",
 +    [T_ALREADY_BT2] = "Already on BT2", [T_ALREADY_BT3] = "Already on BT3", [T_PAIR_STOPPED] = "Pairing stopped",
@@ -2721,7 +3385,7 @@ index c7827c59..99daeae0 100644
 +        {N_BRIGHT, T_BRIGHT}, {N_HUE, T_HUE}, {N_SAT, T_SAT}, {N_LIGHTS, T_LIGHTS}, {N_BOOT, T_BOOT}, {N_IND, T_IND},
 +        {N_CONN, T_CONN}, {N_CONNINFO, T_CONN}, {N_LOCKS, T_LOCKS}, {N_CHGL, T_CHGL}, {N_PAIRING, T_PAIRING}, {N_BATT, T_BATT},
 +        {N_PROFILES, T_PROFILES}, {N_PSAVE, T_PSAVE}, {N_PDELETE, T_PDELETE}, {N_PRENAME, T_PRENAME},
-+        {N_DEFAULTS, T_DEFAULTS}, {N_MORE, T_MORE}, {N_MUSIC, T_MUSIC},
++        {N_DEFAULTS, T_DEFAULTS}, {N_MORE, T_MORE}, {N_MUSIC, T_MUSIC}, {N_GIF, T_GIF},
 +    };
 +    uint8_t n = cur()->node;
 +    if (n == N_SPEED) return two_tone() ? T_SECOND : T_SPEED;
@@ -2752,6 +3416,7 @@ index c7827c59..99daeae0 100644
 +        case T_PAIRING:  return MIC_CONNECTION;
 +        case T_BATT:     return MIC_BATTERY;
 +        case T_MUSIC:    return MIC_MUSIC;
++        case T_GIF:      return MIC_GIF;
 +        case T_DEFAULTS: return MIC_RESET;
 +        case T_PROFILES:
 +        case T_PSAVE:
@@ -2764,7 +3429,7 @@ index c7827c59..99daeae0 100644
  /* --- P5c: Rename's capture --------------------------------------------------- */
  
  /* rn: the capture's state in bits 0-1 (plans/SETTINGS-PROFILES-PLAN.md,
-@@ -892,8 +484,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
+@@ -892,8 +502,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
  enum { RN_OFF = 0, RN_WAIT = 1, RN_CAPTURE = 2, RN_DRAIN = 3, RN_STATE = 3, RN_ENTER = 4, RN_ESC = 8, RN_EDITED = 16 };
  static uint8_t rn;
  static void          rename_open(uint8_t slot, uint32_t now);   /* below, with the confirms */
@@ -2773,7 +3438,7 @@ index c7827c59..99daeae0 100644
  static menu_result_t rename_commit(uint32_t now);
  
  /* A key's character: US QWERTY's, the board seeing keycodes, not the host's
-@@ -973,8 +563,7 @@ void menu_rename_task(bool showing, uint32_t now) {
+@@ -973,8 +581,7 @@ void menu_rename_task(bool showing, uint32_t now) {
  static uint16_t pfs_get(void) {
      if (pfs_flags & PFS_STALE) {
          uint8_t rec[PROF_REC], a = prof_active_rec(rec), v = prof_valid_mask();
@@ -2783,7 +3448,7 @@ index c7827c59..99daeae0 100644
          pfs_flags &= (uint8_t)~PFS_STALE;
      }
      return pfs;
-@@ -985,7 +574,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
+@@ -985,7 +592,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
      uint8_t a = (uint8_t)((pfs_get() >> 8) & 15u);
      return a < PROF_SLOTS ? a : 0xFFu;
  }
@@ -2791,7 +3456,7 @@ index c7827c59..99daeae0 100644
  /* P5d's list: how many are saved; the kth saved slot (0xFF none); a slot's
   * place among the saved ones before it, so a saved slot's row is 1 + that. */
  static uint8_t pfs_saved(void) {
-@@ -1018,8 +606,7 @@ static void prof_list_fit(frame_t *f) {
+@@ -1018,8 +624,7 @@ static void prof_list_fit(frame_t *f) {
  /* P5e: the preview (JD, 10-26: "preload the profile as the user scrolls
   * over it"): a saved slot's lighting and LCD level, unsaved, in an
   * ME_PROFILE edit (menu_edit.c snapshots and restores the live settings,
@@ -2801,7 +3466,7 @@ index c7827c59..99daeae0 100644
  static void pv_show(uint8_t slot) {
      if (slot == pv) return;
      if (slot >= PROF_SLOTS) {
-@@ -1034,40 +621,180 @@ static void pv_show(uint8_t slot) {
+@@ -1034,40 +639,180 @@ static void pv_show(uint8_t slot) {
      pv = slot;
      pfs_flags |= PFS_STALE;
  }
@@ -2813,40 +3478,7 @@ index c7827c59..99daeae0 100644
 +    prof_name(s, rec, out);
 +    return out;
 +}
- 
--/* --- The list geometry (C8): 0 the title, 1 the separator, 2 the scrollbar,
-- * 3-10 the rows. The scrollbar's slot comes before the rows so a page step
-- * shows the new position first, then the text flows in (JD, 10-24: it moved
-- * only after all the text, a second or two). A row is one slot in half rows
-- * (JD: by efficiency). Every text slot's 20 cells are x 4-123 and its 1 px
-- * trail x 124; its lead is x 3 for the title and the confirm's lines, and x
-- * 0-3 for a list row: the cursor's three columns and its 1 px gap (JD, 10-24:
-- * x 0-2 were black, so nothing moved). The title's chunks: the lead and cells
-- * 0-9, then cells 10-19 and the trail. A row's: its lead first, alone (the
-- * cursor has its own colour: JD, 10-24, it "kinda blends into" a lit icon;
-- * one piece, 112 B), then cells 0-9, then cells 10-19 and the trail. */
--#define S_TITLE 0
--#define S_SEP   1
--#define S_BAR   2
--#define S_ROW0  3
--#define ROW_Y0  (geo()->row_y0)     /* 15; Large's 16 */
--#define ROW_H   (geo()->row_h)      /* 14; Large's 16 */
--#define TEXT_X  4
--#define ROW_LEAD 4
--#define HALF_W  60u                 /* ten of Small's cells, seven and a half of Large's: x 64 in both */
--#define CHUNK_MAX (HALF_W + 1u)     /* 61: a lead or a trail pixel with them */
--#define BAR_X   125
--#define BAR_Y0  ROW_Y0
--#define BAR_H   ((uint16_t)(ROWS * ROW_H))   /* 112 in both */
--#define BITS_MAX 64
--
--/* A row's content: what the slot shows, for its signature and its painter. */
--struct row_s { uint8_t kind; uint8_t node; uint8_t val; bool bullet, lit; uint8_t line; };
--enum { RK_BLANK = 0, RK_ITEM, RK_TEXT, RK_ABOUT, RK_VALUE, RK_NOTE,   /* RK_NOTE: P4's note under Battery */
--       RK_PNOTE,                                                      /* P5b: a slot's summary, node the slot's */
--       RK_MORE };                                                     /* P1d: More info's, its line in line */
--
--/* P1b's value rows (Lighting's, and the top level's Screen): which one, for
++
 +/* --- What the panel shows ------------------------------------------------------
 + * The owner's design (firmware/theme/aset/menu). Every slot is one rectangle
 + * composed by the CPU from the fonts and icons in graphics/res/
@@ -3007,7 +3639,40 @@ index c7827c59..99daeae0 100644
 +        x = (uint8_t)(x + pw + 5u);
 +    }
 +}
-+
+ 
+-/* --- The list geometry (C8): 0 the title, 1 the separator, 2 the scrollbar,
+- * 3-10 the rows. The scrollbar's slot comes before the rows so a page step
+- * shows the new position first, then the text flows in (JD, 10-24: it moved
+- * only after all the text, a second or two). A row is one slot in half rows
+- * (JD: by efficiency). Every text slot's 20 cells are x 4-123 and its 1 px
+- * trail x 124; its lead is x 3 for the title and the confirm's lines, and x
+- * 0-3 for a list row: the cursor's three columns and its 1 px gap (JD, 10-24:
+- * x 0-2 were black, so nothing moved). The title's chunks: the lead and cells
+- * 0-9, then cells 10-19 and the trail. A row's: its lead first, alone (the
+- * cursor has its own colour: JD, 10-24, it "kinda blends into" a lit icon;
+- * one piece, 112 B), then cells 0-9, then cells 10-19 and the trail. */
+-#define S_TITLE 0
+-#define S_SEP   1
+-#define S_BAR   2
+-#define S_ROW0  3
+-#define ROW_Y0  (geo()->row_y0)     /* 15; Large's 16 */
+-#define ROW_H   (geo()->row_h)      /* 14; Large's 16 */
+-#define TEXT_X  4
+-#define ROW_LEAD 4
+-#define HALF_W  60u                 /* ten of Small's cells, seven and a half of Large's: x 64 in both */
+-#define CHUNK_MAX (HALF_W + 1u)     /* 61: a lead or a trail pixel with them */
+-#define BAR_X   125
+-#define BAR_Y0  ROW_Y0
+-#define BAR_H   ((uint16_t)(ROWS * ROW_H))   /* 112 in both */
+-#define BITS_MAX 64
+-
+-/* A row's content: what the slot shows, for its signature and its painter. */
+-struct row_s { uint8_t kind; uint8_t node; uint8_t val; bool bullet, lit; uint8_t line; };
+-enum { RK_BLANK = 0, RK_ITEM, RK_TEXT, RK_ABOUT, RK_VALUE, RK_NOTE,   /* RK_NOTE: P4's note under Battery */
+-       RK_PNOTE,                                                      /* P5b: a slot's summary, node the slot's */
+-       RK_MORE };                                                     /* P1d: More info's, its line in line */
+-
+-/* P1b's value rows (Lighting's, and the top level's Screen): which one, for
 +/* --- A list's rows ------------------------------------------------------------- */
 +typedef struct { uint8_t node, val; bool on, lit; } row_t;   /* on: the saved option, the current slot, a switch that's on */
 +
@@ -3015,7 +3680,7 @@ index c7827c59..99daeae0 100644
   * the signature, and the live value, read as it composes (not latched: a
   * value changing between pieces changes the signature, which restarts the
   * slot). */
-@@ -1112,1383 +839,457 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
+@@ -1112,1383 +857,513 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
          }
          case N_HUE:    snprintf(b, n, "%u", (unsigned)((v * 360u) / 256u)); break;
          case N_LIGHTS: snprintf(b, n, "%s", v ? "On" : "Off"); break;
@@ -3148,7 +3813,8 @@ index c7827c59..99daeae0 100644
 +        case N_PNEW:    x.val = pfs_saved() >= PROF_USER ? 1u : 0u; break;   /* P5d: 1 every slot saved */
 +        case N_EFFOPT:
 +        case N_LTSOPT:
-+        case N_MOPT:    x.val = val; break;
++        case N_MOPT:
++        case N_GIFOPT:  x.val = val; break;
 +        default:
 +            if (value_which(x.node) >= 0) x.val = live_value(x.node);
 +            break;
@@ -3742,7 +4408,11 @@ index c7827c59..99daeae0 100644
 -        uint16_t h = 0x811Cu;
 -        for (uint8_t i = 0; i < 4u; i++, k >>= 8) h = (uint16_t)((h ^ (uint8_t)k) * 0x0193u);
 -        return (uint16_t)(0x1000u | (h & 0x0FFCu) | (x->bullet ? 2u : 0u) | (x->lit ? 1u : 0u));
--    }
++    if (x->node == N_NONE) return 0;
++    if (value_which(x->node) >= 0) {   /* 0xE000 | which << 10 | variant << 9 | value << 1 | lit */
++        uint16_t variant = ((x->node == N_SPEED && two_tone()) || x->node == N_CHGL) ? 1u : 0u;
++        return (uint16_t)(0xE000u | ((uint16_t)value_which(x->node) << 10) | (variant << 9) | ((uint16_t)x->val << 1) | (x->lit ? 1u : 0u));
+     }
 -    if (x->kind == RK_ITEM && clk_row(x->node) >= 0 && clk_row(x->node) < 5) return clock_sig(x, (uint8_t)clk_row(x->node));
 -    if (x->kind == RK_ITEM && x->node == N_MOPT && x->val == PLAYBACK_MUSIC_CLOCK && !large())   /* 12-07: Small's sample */
 -        return music_clock_sig(x);
@@ -3760,11 +4430,7 @@ index c7827c59..99daeae0 100644
 -            return (uint16_t)(0x0800u | (x->val == PR_TICKS2 ? 0x0400u : 0u) | ((uint16_t)x->line << 2) | bits);
 -        uint16_t code = x->val == PR_COLOUR ? 1u : x->val == PR_COLOUR2 ? 2u : 3u;
 -        return (uint16_t)(0x0400u | (code << 8) | ((uint16_t)(x->line & 3u) << 2) | bits);
-+    if (x->node == N_NONE) return 0;
-+    if (value_which(x->node) >= 0) {   /* 0xE000 | which << 10 | variant << 9 | value << 1 | lit */
-+        uint16_t variant = ((x->node == N_SPEED && two_tone()) || x->node == N_CHGL) ? 1u : 0u;
-+        return (uint16_t)(0xE000u | ((uint16_t)value_which(x->node) << 10) | (variant << 9) | ((uint16_t)x->val << 1) | (x->lit ? 1u : 0u));
-     }
+-    }
 -#endif
 -    switch (x->kind) {
 -        case RK_ITEM:   /* bit 2: P5b's `*` (line, 0 on every other item) */
@@ -3795,7 +4461,7 @@ index c7827c59..99daeae0 100644
 +static bool row_red(uint8_t node) { return node == N_EXIT || node == N_PDELETE; }
 +static bool opens(uint8_t node) {   /* a row with a page of its own and no value to show */
 +    switch (node) {
-+        case N_LIGHT: case N_IND: case N_CLOCK: case N_PROFILES: case N_DEFAULTS: case N_DIAG:
++        case N_GIF: case N_LIGHT: case N_IND: case N_CLOCK: case N_PROFILES: case N_DEFAULTS: case N_DIAG:
 +        case N_ABOUT: case N_HEALTH: case N_RESET: case N_HELP: case N_BOOT: case N_TOPIC0: case N_MORE: case N_PSLOT:
 +            return true;
 +        default: return false;
@@ -3833,6 +4499,10 @@ index c7827c59..99daeae0 100644
 +    else if (x->node == N_LTSOPT) label = x->val ? "On" : "Off";
 +    else if (x->node == N_MOPT) label = music_full[x->val % MUSIC_ROWS];
 +    else if (x->node == N_PSLOT) label = pslot_label(x->val, b->label);
++    else if (x->node == N_GIFOPT) {
++        snprintf(b->label, sizeof b->label, "GIF %u", (unsigned)(x->val + 1u));
++        label = b->label;
++    }
 +    else if (x->node >= N_BT0 && x->node <= N_BT2) label = link_names[2u + (x->node - N_BT0)];
 +    else if (x->node == N_PAIRNOW) {
 +        snprintf(b->label, sizeof b->label, "Pair to %s", link_names[2u + x->val % 3u]);
@@ -4586,22 +5256,18 @@ index c7827c59..99daeae0 100644
 -        bar_ctx_t c = {(uint8_t)(BAR_X0 + k * BAR_BW), bar_edge(), MB_PANEL(pal[MP_GREY]), MB_PANEL(pal[MP_WHITE])};
 -        uint16_t  w = k + 1 == BAR_N ? (uint16_t)(BAR_X1 - c.x0 + 1u) : BAR_BW;
 -        return mb_rows(c.x0, BAR_YT, w, BAR_YB - BAR_YT + 1u, bar_row, &c) ? MS_PAINT_DONE : MS_PAINT_FAILED;
-+static uint16_t band_sig(uint8_t k) {   /* where the edge, or the marker, falls in it */
-+    int16_t rel;
-+    if (e_bands() == BAR_N) {
-+        rel = (int16_t)(bar_edge() - k * BAR_BW);
-+        if (rel < 0) rel = 0;
-+        if (rel > (int16_t)BAR_BW) rel = BAR_BW;
-+        return (uint16_t)(0x4000u | (uint16_t)rel);
-     }
+-    }
 -    env_ctx_t c = {(uint8_t)(k * ENV_BW), marker_x(), MB_PANEL(pal[MP_WHITE]), MB_PANEL(pal[MP_LIT]), {0}};
 -    for (uint8_t i = 0; i < ENV_BW; i++) {
 -        uint16_t x = (uint16_t)(c.x0 + i);
 -        if (x >= STRIP_X0 && x <= STRIP_X1) c.col[i] = MB_PANEL(hue565((uint8_t)(((x - STRIP_X0) * 256u + 60u) / 120u)));
 -    }
 -    return mb_rows(c.x0, ENV_Y0, ENV_BW, ENV_Y1 - ENV_Y0 + 1u, env_row, &c) ? MS_PAINT_DONE : MS_PAINT_FAILED;
-+    rel = (int16_t)(marker_x() - k * HUE_BW + 2);
-+    return (uint16_t)(0x8000u | (rel > 0 && rel < (int16_t)HUE_BW + 5 ? (uint16_t)rel : 0u));
++static uint16_t bar_sig(uint8_t k, uint8_t edge) {   /* where the edge falls in band k */
++    int16_t rel = (int16_t)(edge - k * BAR_BW);
++    if (rel < 0) rel = 0;
++    if (rel > (int16_t)BAR_BW) rel = BAR_BW;
++    return (uint16_t)(0x4000u | (uint16_t)rel);
  }
 -
 -/* The value, centred in its 10 big cells. */
@@ -4612,15 +5278,20 @@ index c7827c59..99daeae0 100644
 -    memset(out, ' ', VAL_CELLS);
 -    out[VAL_CELLS] = '\0';
 -    memcpy(out + at, b, n > VAL_CELLS ? VAL_CELLS : n);
--}
++static ms_paint_t bar_paint(uint8_t k, uint8_t edge) {
++    bar_t    b = {(uint8_t)(k * BAR_BW), edge};
++    uint16_t w = k + 1u == BAR_N ? BAR_W - (BAR_N - 1u) * BAR_BW : BAR_BW;
++    return mb_rows((uint16_t)(BAR_X + b.x0), BAR_Y, w, BAR_HT, bar_row, &b) ? MS_PAINT_DONE : MS_PAINT_FAILED;
+ }
 -
 -static uint16_t e_sig(uint8_t s) {
++static uint16_t band_sig(uint8_t k) {   /* where the edge, or the marker, falls in it */
++    if (e_bands() == BAR_N) return bar_sig(k, bar_edge());
++    int16_t rel = (int16_t)(marker_x() - k * HUE_BW + 2);
++    return (uint16_t)(0x8000u | (rel > 0 && rel < (int16_t)HUE_BW + 5 ? (uint16_t)rel : 0u));
++}
 +static ms_paint_t band_paint(uint8_t k) {
-+    if (e_bands() == BAR_N) {
-+        bar_t    b = {(uint8_t)(k * BAR_BW), bar_edge()};
-+        uint16_t w = k + 1u == BAR_N ? BAR_W - (BAR_N - 1u) * BAR_BW : BAR_BW;
-+        return mb_rows((uint16_t)(BAR_X + b.x0), BAR_Y, w, BAR_HT, bar_row, &b) ? MS_PAINT_DONE : MS_PAINT_FAILED;
-+    }
++    if (e_bands() == BAR_N) return bar_paint(k, bar_edge());
 +    hue_t h = {(uint8_t)(k * HUE_BW), marker_x(), {0}};
 +    for (uint8_t i = 0; i < HUE_BW; i++) {
 +        uint8_t x = (uint8_t)(h.x0 + i);
@@ -4752,6 +5423,56 @@ index c7827c59..99daeae0 100644
 +    uint8_t k = kind_of(node);
 +    return k == K_LIST ? &L_LIST : &L_BODY[k - 1u];
 +}
++
++/* --- The upload screen ---------------------------------------------------------
++ * The owner's: Brightness' look, filled by the host that sends a GIF. */
++#define U_BAR   S_BODY
++#define U_VALUE (U_BAR + BAR_N)
++#define U_LINES 2u
++#define U_N     (U_VALUE + 1u + U_LINES)
++static uint8_t up_pct, up_slot;
++static uint8_t  up_edge(void) { return (uint8_t)((up_pct * BAR_W + 50u) / 100u); }
++static rect_t   u_rect(uint8_t s) {
++    if (s == S_TITLE) return R_TITLE;
++    if (s == 1u) return (rect_t){0, ROW_Y0, 128, 1};
++    if (s < U_VALUE) return (rect_t){0, 0, 128, 1};   /* a band: one piece, which bar_paint() places */
++    return s == U_VALUE ? R_VALUE : (rect_t){0, (uint8_t)(82u + (s - U_VALUE - 1u) * LINE_H), 128, LINE_H};
++}
++static uint16_t u_sig(uint8_t s) {
++    if (s >= U_BAR && s < U_VALUE) return bar_sig((uint8_t)(s - U_BAR), up_edge());
++    if (s == U_VALUE) return (uint16_t)(0x100u | up_pct);
++    return (uint16_t)(0x200u | ((uint16_t)up_slot << 1) | (up_pct == 100u ? 1u : 0u));
++}
++static uint8_t u_pieces(uint8_t s, uint8_t c) {
++    (void)c;
++    rect_t r = u_rect(s);
++    return rect_pieces(r.w, r.h);
++}
++static ms_paint_t u_paint(uint8_t s, uint8_t c, uint8_t p) {
++    (void)c;
++    if (s >= U_BAR && s < U_VALUE) return bar_paint((uint8_t)(s - U_BAR), up_edge());
++    const bool done = up_pct == 100u;
++    scene_t    sc   = {0};
++    char       b[8];
++    if (s == S_TITLE) {
++        scene_icon(&sc, 5, 0, COL_WHITE, done ? MIC_CHECK : MIC_GIF);
++        scene_text(&sc, F_GEIST, 22, 1, COL_WHITE, done ? "Saved" : "Downloading...");
++    } else if (s == 1u) sc.bg = MB_PANEL(COL_LINE);
++    else if (s == U_VALUE) {
++        snprintf(b, sizeof b, "%u%%", (unsigned)up_pct);
++        scene_text(&sc, F_BIG, 5, 0, COL_LIT, b);
++    } else if (s == U_VALUE + 1u) {
++        snprintf(b, sizeof b, "GIF %u", (unsigned)(up_slot + 1u));
++        scene_text(&sc, F_GEIST, 5, 1, COL_WHITE, b);
++    } else scene_text(&sc, F_GEIST, 5, 1, COL_REST, done ? "See it in Show GIF" : "Keep USB plugged in");
++    return scene_paint(&sc, u_rect(s), p);
++}
++static const ms_layout_t L_UPLOAD = {U_N, u_sig, b_chunks, u_pieces, u_paint, 0, 0, 0};
++void upload_open(void) { ms_set_layout(&L_UPLOAD, true); }
++void upload_set(uint8_t percent, uint8_t slot) {
++    up_pct  = percent > 100u ? 100u : percent;
++    up_slot = slot > 2u ? 2u : slot;
++}
  
  /* --- Navigation -------------------------------------------------------------- */
  
@@ -4777,7 +5498,7 @@ index c7827c59..99daeae0 100644
  
  static void push(uint8_t node, uint8_t cursor) {
      if (depth >= sizeof stack / sizeof stack[0]) return;   /* four deep at most: P5b's confirms */
-@@ -2500,11 +1301,7 @@ static void flash(uint8_t id, uint32_t now) {
+@@ -2500,11 +1375,7 @@ static void flash(uint8_t id, uint32_t now) {
  }
  
  void menu_open(uint32_t now) {
@@ -4789,7 +5510,7 @@ index c7827c59..99daeae0 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2517,15 +1314,11 @@ void menu_open(uint32_t now) {
+@@ -2517,15 +1388,11 @@ void menu_open(uint32_t now) {
      push(N_TOP, 0);
      title_id = T_TOP;
      retitle(now);
@@ -4806,7 +5527,7 @@ index c7827c59..99daeae0 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2539,52 +1332,22 @@ void menu_return_from_diag(uint32_t now) {
+@@ -2539,52 +1406,22 @@ void menu_return_from_diag(uint32_t now) {
      push(N_DIAG, DIAG_ROW_HEALTH);
      title_id = T_DIAG;
      retitle(now);
@@ -4865,7 +5586,7 @@ index c7827c59..99daeae0 100644
  }
  
  static menu_result_t pop(uint32_t now) {
-@@ -2592,19 +1355,12 @@ static menu_result_t pop(uint32_t now) {
+@@ -2592,19 +1429,12 @@ static menu_result_t pop(uint32_t now) {
      uint8_t from = cur()->node;
      if (is_editor(from) || is_preview(from)) me_cancel();   /* never leave an edit open (a no-op once saved) */
      if (from == N_PROFILES) pv_show(PV_LIVE);                /* P5e: out of Profiles, the live settings */
@@ -4886,7 +5607,7 @@ index c7827c59..99daeae0 100644
      return MENU_NONE;
  }
  
-@@ -2630,8 +1386,7 @@ static void open_editor(uint8_t node, uint32_t now) {
+@@ -2630,8 +1460,7 @@ static void open_editor(uint8_t node, uint32_t now) {
      me_open(field_of(node));
      ft_have = false;
      push(node, 0);
@@ -4896,7 +5617,7 @@ index c7827c59..99daeae0 100644
  }
  
  /* A 0-255 value as its percentage (fmt_value's rounding), and the value
-@@ -2674,72 +1429,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
+@@ -2674,72 +1503,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
      ms_retarget();
  }
  
@@ -4969,7 +5690,14 @@ index c7827c59..99daeae0 100644
  
  static menu_result_t activate(uint32_t now) {
      frame_t *f = cur();
-@@ -2758,41 +1447,23 @@ static menu_result_t activate(uint32_t now) {
+@@ -2755,44 +1518,30 @@ static menu_result_t activate(uint32_t now) {
+         flash(T_SAVED, now);
+         return pop(now);
+     }
++    if (f->node == N_GIF) {   /* the session ends with it, or menu_gif_refused() */
++        gif_pick = val;
++        return MENU_SHOW_GIF;
++    }
      if (is_choice(f->node)) {   /* commit the option under the cursor */
          uint8_t i = (uint8_t)(f->cursor - 1u);
          if (f->node == N_POWER) { env_power_set(i); model_power = i; }
@@ -5015,7 +5743,7 @@ index c7827c59..99daeae0 100644
              return MENU_NONE;
          case N_SCREEN:
          case N_BRIGHT:
-@@ -2807,28 +1478,17 @@ static menu_result_t activate(uint32_t now) {
+@@ -2807,28 +1556,17 @@ static menu_result_t activate(uint32_t now) {
          case N_HELP:
          case N_LIGHT:
          case N_IND:
@@ -5048,7 +5776,7 @@ index c7827c59..99daeae0 100644
              }
              return MENU_NONE;
          case N_BT0:
-@@ -2857,10 +1517,22 @@ static menu_result_t activate(uint32_t now) {
+@@ -2857,10 +1595,22 @@ static menu_result_t activate(uint32_t now) {
              (void)sync_model();
              f->cursor = (uint8_t)(1u + slot);
              push(N_PAIRING, slot);
@@ -5073,7 +5801,7 @@ index c7827c59..99daeae0 100644
          case N_ABOUT:
              open_about(now);
              return MENU_NONE;
-@@ -2891,7 +1563,7 @@ static menu_result_t activate(uint32_t now) {
+@@ -2891,7 +1641,7 @@ static menu_result_t activate(uint32_t now) {
              pslot = val;
              pv_show(val);   /* P5e: at once, not after a rest: a click is deliberate */
              push(N_PSLOT, 1);
@@ -5082,7 +5810,7 @@ index c7827c59..99daeae0 100644
              return MENU_NONE;
          }
          case N_PNEW: {   /* P5d: the live settings into the first free slot as Profile n, which becomes the active one */
-@@ -2943,23 +1615,23 @@ static menu_result_t activate(uint32_t now) {
+@@ -2943,23 +1693,34 @@ static menu_result_t activate(uint32_t now) {
          case N_PDELETE:   /* overwriting and deleting ask first (Decided 5) */
              if (node == N_PSAVE) pv_show(PV_LIVE);   /* P5e: Save's confirm shows what it would save */
              push(node, pslot);
@@ -5091,7 +5819,18 @@ index c7827c59..99daeae0 100644
              return MENU_NONE;
          case N_EXIT:
              return MENU_CLOSE;
-+        case N_GIF: return MENU_SHOW_GIF;
++        case N_GIF:
++            gifs = env_gifs();
++            if (!gifs || (gifs & ENV_GIFS_BUSY)) {
++                flash(gifs ? T_PBUSY : T_NO_GIF, now);
++                gifs = 0;
++                retitle(now);
++                ms_retarget();
++                return MENU_NONE;
++            }
++            push(N_GIF, saved_row(N_GIF));
++            show(now);
++            return MENU_NONE;
          case N_HEALTH: return MENU_DIAG_HEALTH;
          case N_RESET:
          case N_BOOT:
@@ -5110,7 +5849,7 @@ index c7827c59..99daeae0 100644
              }
              return MENU_NONE;
      }
-@@ -2993,14 +1665,11 @@ static menu_result_t pconfirm_click(uint32_t now) {
+@@ -2993,14 +1754,11 @@ static menu_result_t pconfirm_click(uint32_t now) {
      pv_show(PV_LIVE);                /* P5e: its profile gone, the live settings */
      depth = (uint8_t)(depth - 2u);   /* the confirm and the slot's page */
      prof_list_fit(cur());            /* P5d: the deleted row's index, now the next row's */
@@ -5127,7 +5866,7 @@ index c7827c59..99daeae0 100644
  static void rename_open(uint8_t slot, uint32_t now) {
      uint8_t rec[PROF_REC];
      memset(pg.name, 0, sizeof pg.name);
-@@ -3011,25 +1680,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
+@@ -3011,25 +1769,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
       * on theirs). */
      rn = (rn & RN_STATE) == RN_DRAIN ? RN_DRAIN : RN_WAIT;
      push(N_PRENAME, slot);
@@ -5154,7 +5893,7 @@ index c7827c59..99daeae0 100644
  }
  /* Enter or the knob's click: the name written, its trailing spaces dropped
   * (an empty name: "Profile n" again); back to the slot's page. */
-@@ -3061,11 +1712,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3061,11 +1801,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      if (!depth) return MENU_NONE;
      /* Before navigation reads it (codex, P1a's code review: a choice opened
       * on the previous pass's saved value, and a click committed it); and the
@@ -5167,7 +5906,7 @@ index c7827c59..99daeae0 100644
      pfs_flags   |= PFS_STALE;   /* P5b: a click may write a slot; the store is read afresh */
      /* P5e: the knob moved: the rest previews again. And an external change
       * menu_tick() hasn't taken yet (input runs first in a pass) while pv
-@@ -3080,10 +1729,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3080,10 +1818,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      uint8_t g0   = ms_tgen();
      frame_t *f = cur();
      if (turns) {
@@ -5178,7 +5917,7 @@ index c7827c59..99daeae0 100644
          if (is_editor(f->node))
              edit_turn(turns, now);
          else if (is_list(f->node) || is_choice(f->node)) {
-@@ -3092,19 +1737,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3092,19 +1826,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
              if (c < 0) c += n;
              f->cursor = (uint8_t)c;
              f->top    = (uint8_t)(f->cursor / ROWS * ROWS);   /* lists page by a screen */
@@ -5203,7 +5942,7 @@ index c7827c59..99daeae0 100644
                  ms_retarget();
              }
          }
-@@ -3142,7 +1783,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3142,7 +1872,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
                      flash(T_PBUSY, now);
                      return MENU_NONE;
                  }
@@ -5212,7 +5951,7 @@ index c7827c59..99daeae0 100644
                  pfs_flags |= PFS_STALE;
                  confirm_page = 1;
                  flash(T_DEFAULTS_DONE, now);
-@@ -3169,21 +1810,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3169,21 +1899,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      return MENU_NONE;
  }
  
@@ -5237,7 +5976,7 @@ index c7827c59..99daeae0 100644
      /* P1b: an external write is a new target (codex, round two); one that
       * cancelled the open edit also pops it, with "Cancelled". */
      uint8_t pend  = me_take_pending();
-@@ -3197,7 +1833,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3197,7 +1922,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
                   * ("cd", "da"), so it's invalidated too, first, whatever
                   * else came in the same pass (a refused Enter keeps the
                   * page: codex's verify). */
@@ -5246,7 +5985,7 @@ index c7827c59..99daeae0 100644
                  moved = true;
              }
              if (k & RN_ENTER) (void)rename_commit(now);
-@@ -3263,52 +1899,16 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3263,52 +1988,16 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
          depth           = 1;
          stack[0].cursor = row_index(N_TOP, row);
          stack[0].top    = (uint8_t)(stack[0].cursor / ROWS * ROWS);
@@ -5301,7 +6040,7 @@ index c7827c59..99daeae0 100644
      if (t != title_id) {
          title_id = t;
          moved    = true;
-@@ -3316,6 +1916,10 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3316,6 +2005,10 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
      if (moved) ms_retarget();
  }
  
@@ -5312,47 +6051,58 @@ index c7827c59..99daeae0 100644
  void menu_bootloader_refused(uint32_t now) {
      if (!depth) return;
      flash(T_BOOT_BUSY, now);
-@@ -3323,6 +1927,14 @@ void menu_bootloader_refused(uint32_t now) {
+@@ -3323,6 +2016,15 @@ void menu_bootloader_refused(uint32_t now) {
      ms_retarget();
  }
  
-+/* Show GIF found nothing to show, or the memory being written. */
++uint8_t menu_gif_pick(void) { return gif_pick; }
++/* The GIF picked is gone since the list opened, or the memory is being
++ * written: back to the top, the list read again next time. */
 +void menu_gif_refused(bool none, uint32_t now) {
-+    if (!depth) return;
++    if (!depth || cur()->node != N_GIF) return;
 +    flash(none ? T_NO_GIF : T_PBUSY, now);
-+    retitle(now);
-+    ms_retarget();
++    (void)pop(now);
 +}
 +
  uint8_t menu_screen_id(void) { return depth ? (uint8_t)(16u + cur()->node) : 0; }
  uint8_t menu_cursor(void) {
      if (!depth) return 0xFF;
-@@ -3344,3 +1956,4 @@ uint8_t menu_cursor(void) {
+@@ -3344,3 +2046,4 @@ uint8_t menu_cursor(void) {
   * that would close the moment it did (codex). A close leaves pairing
   * running. */
  bool menu_long_wait(void) { return depth && (cur()->node == N_PAIRING || cur()->node == N_PRENAME); }   /* P5c: Rename too */
 +
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu.h b/keyboards/a_jazz/ak820pro/menu/menu.h
-index baaf2d17..8840367f 100644
+index baaf2d17..93f370cc 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu.h
 +++ b/keyboards/a_jazz/ak820pro/menu/menu.h
-@@ -19,6 +19,7 @@ typedef enum {
+@@ -19,10 +19,16 @@ typedef enum {
      MENU_DIAG_CAMERA,   /* retired 10-28 (the camera page): never returned; the number kept */
      MENU_CLOSE,         /* Exit, or Back at the top */
      MENU_BOOTLOADER,    /* the bootloader item: enter it, as Fn+Esc does */
-+    MENU_SHOW_GIF,      /* the owner's: a GIF over the whole screen until the knob's click */
++    MENU_SHOW_GIF,      /* the owner's: menu_gif_pick() as the home screen */
  } menu_result_t;
  
  void          menu_open(uint32_t now);                    /* the top level, row 0, a fresh layout */
-@@ -58,6 +59,7 @@ void          menu_probe_closed(void);
+ void          menu_return_from_diag(uint32_t now);   /* Diagnostics, the Health page's row */
++/* The owner's: a host is sending a GIF (slot 0-2). Not a page of the menu, but
++ * in its look and on its scheduler; the letters are in the firmware, so it
++ * paints while the screen's memory is being written. 100: saved. */
++void          upload_open(void);
++void          upload_set(uint8_t percent, uint8_t slot);
+ void          menu_invalidate(void);                      /* a loss under the menu */
+ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now);
+ void          menu_tick(uint32_t now, uint32_t idle_ms);  /* each pass: the latched model and the title */
+@@ -58,6 +64,8 @@ void          menu_probe_closed(void);
  uint8_t       menu_screen_id(void);                       /* op 27 sub 5, byte 14: 16 + the node showing */
  uint8_t       menu_cursor(void);                          /* byte 15: the cursor, a topic's top line, the confirm's page */
  void          menu_bootloader_refused(uint32_t now);      /* env_bootloader() couldn't release the keys: "Try again" */
++uint8_t       menu_gif_pick(void);                        /* MENU_SHOW_GIF's slot */
 +void          menu_gif_refused(bool none, uint32_t now);  /* Show GIF: nothing saved, or the memory busy */
  bool          menu_long_wait(void);                       /* P3: the Pairing page starting or advertising: the backstop */
  /* 10-28, the Font setting (ENV_FONT_*): the one way to change the face: saves
   * it, re-lays out an open menu, repaints the song text. */
-@@ -87,26 +89,8 @@ void menu_rename_task(bool showing, uint32_t now);
+@@ -87,26 +95,8 @@ void menu_rename_task(bool showing, uint32_t now);
  #define MENU_KC_LSHIFT   0xE1u
  #define MENU_KC_RSHIFT   0xE5u
  
@@ -5380,7 +6130,7 @@ index baaf2d17..8840367f 100644
 -#define MENU_HINT_FROM 4000u     /* the hints after 4 s idle: "Turn + Click Knob" 1 s, */
 -#define MENU_HINT_EVERY 6000u    /* then "Hold to Go Back" 1 s (JD, 10-24), every 6 s */
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_env.h b/keyboards/a_jazz/ak820pro/menu/menu_env.h
-index 633fa41d..b73977c3 100644
+index 633fa41d..6b0d3a85 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_env.h
 +++ b/keyboards/a_jazz/ak820pro/menu/menu_env.h
 @@ -26,6 +26,8 @@ void     env_power_set(uint8_t m);      /* power_set_mode() */
@@ -5392,23 +6142,29 @@ index 633fa41d..b73977c3 100644
  void     env_music_set(uint8_t m);      /* display_set_music_mode() + kb_eeconfig_set_music_mode(), as Fn+M */
  void     env_health_reset(void);        /* health_reset() + display_debug_refresh() */
  /* The Clock's examples (10-25): the RTC's time now (rtc_get_time()); false
-@@ -101,6 +103,14 @@ bool     env_effect_two_tone(uint8_t mode);         /* the mode uses speed as it
+@@ -101,6 +103,20 @@ bool     env_effect_two_tone(uint8_t mode);         /* the mode uses speed as it
   * rule: power_lights_cut()). */
  bool     env_bootloader(void);   /* false: a key's release couldn't be sent over the radio: not entered */
  bool     env_reserve(void);
 +/* The owner's Show GIF (graphics/lcd_bus.c's player): shown, and the session
-+ * ended with it; no slot filled; or the memory busy. Then the knob's: more
-+ * than one slot filled, the next one either way, back to the dashboard. */
++ * ended with it; the slot empty; or the memory busy. The filled slots, a bit
++ * each (ENV_GIFS_BUSY: being written), and the one shown last. */
 +enum { ENV_GIF_SHOWN = 0, ENV_GIF_NONE, ENV_GIF_BUSY };
-+uint8_t  env_gif_show(void);
-+bool     env_gif_many(void);
-+void     env_gif_turn(int8_t dir);
-+void     env_gif_stop(void);
++#define ENV_GIFS_BUSY 0x80u
++uint8_t  env_gif_show(uint8_t slot);
++uint8_t  env_gifs(void);
++uint8_t  env_gif_slot(void);
++/* The home screens (graphics/display.c): Fn and the knob with no session open,
++ * true where a GIF took the clock's place; the user closed the menu, onto the
++ * clock; the menu closed by itself, back to the home screen. */
++bool     env_screen_next(void);
++void     env_screen_moved(void);
++void     env_home(void);
  /* P5a's settings profiles (profiles.c): the block's bytes from the EEPROM's
   * RAM cache, and a write through wear_leveling_write() itself, for its
   * status (QMK's EEPROM wrapper discards it). Never while env_recovering():
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_glue.c b/keyboards/a_jazz/ak820pro/menu/menu_glue.c
-index 247cbabd..9384a194 100644
+index 247cbabd..a878caaa 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_glue.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu_glue.c
 @@ -71,9 +71,12 @@ uint8_t env_power_mode(void) { return (uint8_t)power_mode(); }
@@ -5432,65 +6188,129 @@ index 247cbabd..9384a194 100644
          case PSET_MUSIC: display_set_param_status(display_music_label(v)); break;
          case PSET_LCD: param_show_lcd_brightness(); break;
          case PSET_POWER: display_set_param_status(power_mode_name(v)); break;
-@@ -192,6 +196,12 @@ bool env_bootloader(void) {
+@@ -192,6 +196,23 @@ bool env_bootloader(void) {
   * latched a few seconds after power arrives). */
  bool env_reserve(void) { return battery_on_battery() && power_lights_cut(); }
  
 +_Static_assert((int)ENV_GIF_SHOWN == (int)GIF_SHOWN && (int)ENV_GIF_NONE == (int)GIF_NONE && (int)ENV_GIF_BUSY == (int)GIF_BUSY, "menu_env.h's are lcd_bus.h's");
-+uint8_t env_gif_show(void) { return (uint8_t)anim_show(true); }
-+bool    env_gif_many(void) { return anim_many(); }
-+void    env_gif_turn(int8_t dir) { anim_turn(dir); }
-+void    env_gif_stop(void) { anim_stop(); }
++_Static_assert(ENV_GIFS_BUSY == GIF_FILLED_BUSY, "menu_env.h's is lcd_bus.h's");
++uint8_t env_gifs(void) { return gif_filled(); }
++uint8_t env_gif_slot(void) { return anim_picked(); }
++uint8_t env_gif_show(uint8_t slot) {
++    uint8_t m = gif_filled();
++    if (m & GIF_FILLED_BUSY) return ENV_GIF_BUSY;
++    if (slot >= GIF_SLOTS || !(m & (1u << slot))) return ENV_GIF_NONE;
++    anim_pick(slot);
++    uint8_t r = (uint8_t)anim_show(true);
++    if (r == ENV_GIF_SHOWN) display_screen_moved();
++    return r;
++}
++bool env_screen_next(void) { return display_screen_next(); }
++void env_screen_moved(void) { display_screen_moved(); }
++void env_home(void) { display_home(); }
 +
  /* P5a, the settings profiles (menu/profiles.c). The block is the EEPROM's top
   * 218 B (P5d's eight slots), the settings' owner the byte below it (the
   * 10-31 audit's review), and the dynamic keymap's macros end below that
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu_ops.c b/keyboards/a_jazz/ak820pro/menu/menu_ops.c
-index dc7b9ff5..d415d37a 100644
+index dc7b9ff5..2172ff93 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu_ops.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu_ops.c
-@@ -50,6 +50,15 @@ bool menu_enabled(void) {
- }
- 
- bool menu_physical(mi_control_t c, bool pressed, bool fn, uint32_t now) {
-+    /* Over a GIF the knob is the player's: a press, Fn or not, ends it, a turn
-+     * shows the next one, or is the volume's as ever where there is only one.
-+     * Captured as under PENDING, so the release goes nowhere either. */
-+    if (pressed && po_owner() == PANEL_ANIM && (c == MI_KNOB || env_gif_many())) {
-+        (void)mi_physical(c, true, fn, menu_enabled(), SESSION_PENDING, now);
-+        if (c == MI_KNOB) env_gif_stop();
-+        else              env_gif_turn(c == MI_CW ? 1 : -1);
-+        return false;
-+    }
+@@ -53,6 +53,9 @@ bool menu_physical(mi_control_t c, bool pressed, bool fn, uint32_t now) {
      switch (mi_physical(c, pressed, fn, menu_enabled(), po_session(), now)) {
          case MI_FORWARD:  return true;
          case MI_OPENER: {
-@@ -174,6 +183,11 @@ void menu_ops_task(uint32_t now) {
++            /* The clock, the GIF, the menu: over a GIF the knob is the volume's
++             * as ever, and only this moves on. */
++            if (po_session() == SESSION_NONE && env_screen_next()) return false;
+             uint8_t prev = kind_for_new_session(armed ? MK_FIXTURE : MK_MENU);
+             if (env_po_event(PO_EV_OPENER) & PO_ACT_REFUSED) kind_refused(prev);
+             return false;
+@@ -139,6 +142,11 @@ static void op27_poll(void) {
+     }
+ }
+ 
++/* Closed by the user: the clock, the first of the home screens. */
++static void user_close(void) {
++    if (!(env_po_event(PO_EV_CLOSE) & PO_ACT_REFUSED)) env_screen_moved();
++}
++
+ /* Each pass, in housekeeping_task_kb, before display_blit_pump(), independent of
+  * the gated display housekeeping (C2). */
+ void menu_ops_task(uint32_t now) {
+@@ -158,7 +166,7 @@ void menu_ops_task(uint32_t now) {
+     mi_latch_t latch;
+     if (mi_take(&turns, &latch)) {
+         if (latch == MI_LATCH_CLOSE) {
+-            (void)env_po_event(PO_EV_CLOSE);
++            user_close();
+             return;
+         }
+         if (po_owner() == PANEL_DEBUG) {
+@@ -170,10 +178,15 @@ void menu_ops_task(uint32_t now) {
+             switch (menu_input(turns, latch, now)) {
+                 case MENU_DIAG_HEALTH: (void)env_po_event(PO_EV_DIAG_HEALTH); return;
+                 case MENU_DIAG_CAMERA: return;   /* retired 10-28: never returned */
+-                case MENU_CLOSE:       (void)env_po_event(PO_EV_CLOSE); return;
++                case MENU_CLOSE:       user_close(); return;
                  case MENU_BOOTLOADER:   /* resets, and doesn't return, unless a release couldn't be sent */
                      if (!env_bootloader()) menu_bootloader_refused(now);
                      return;
 +                case MENU_SHOW_GIF: {
-+                    uint8_t r = env_gif_show();
++                    uint8_t r = env_gif_show(menu_gif_pick());
 +                    if (r != ENV_GIF_SHOWN) menu_gif_refused(r == ENV_GIF_NONE, now);
 +                    return;
 +                }
                  case MENU_NONE:        break;
              }
          } else {
+@@ -200,7 +213,10 @@ void menu_ops_task(uint32_t now) {
+     /* The Pairing page's while it shows: Fn+D's debug page over it keeps the 60 s (F-042). */
+     uint32_t limit   = (editing || (menu_kind == MK_MENU && po_owner() == PANEL_MENU && menu_long_wait())) ? MI_BACKSTOP_MS
+                                                                                                          : MI_IDLE_MS;
+-    if ((int32_t)(now - mi_last_input()) >= (int32_t)limit) (void)env_po_event(PO_EV_CLOSE);
++    if ((int32_t)(now - mi_last_input()) >= (int32_t)limit) {
++        (void)env_po_event(PO_EV_CLOSE);
++        env_home();
++    }
+ }
+ 
+ /* --- Op 27 ------------------------------------------------------------------ */
 diff --git a/keyboards/a_jazz/ak820pro/menu/panel_owner.c b/keyboards/a_jazz/ak820pro/menu/panel_owner.c
-index 2a89463e..a1ad9944 100644
+index 2a89463e..5b4251f1 100644
 --- a/keyboards/a_jazz/ak820pro/menu/panel_owner.c
 +++ b/keyboards/a_jazz/ak820pro/menu/panel_owner.c
-@@ -51,7 +51,7 @@ bool po_restoring(void) {
+@@ -51,8 +51,9 @@ bool po_restoring(void) {
  /* PENDING keeps the owner DASH, so the dashboard goes on painting under it. */
  bool po_dash_paints(void) { return owner == PANEL_DASH && session != SESSION_OPEN && phase == RESTORE_DONE; }
  bool po_owner_band_busy(void) { return owner != PANEL_DASH || session != SESSION_NONE || po_restoring(); }
 -bool po_panel_lit_for_owner(void) { return owner == PANEL_DEBUG || session == SESSION_OPEN; }
-+bool po_panel_lit_for_owner(void) { return owner == PANEL_DEBUG || owner == PANEL_ANIM || session == SESSION_OPEN; }
- bool po_anim_admissible(void) { return owner == PANEL_DASH && session == SESSION_NONE && phase == RESTORE_DONE; }
+-bool po_anim_admissible(void) { return owner == PANEL_DASH && session == SESSION_NONE && phase == RESTORE_DONE; }
++bool po_panel_lit_for_owner(void) { return owner == PANEL_DEBUG || owner == PANEL_UPLOAD || session == SESSION_OPEN; }   /* a GIF is a home screen, dark when the clock would be */
++/* A restore under way is dropped for it, as the menu's opening drops one. */
++bool po_anim_admissible(void) { return owner == PANEL_DASH && session == SESSION_NONE && phase != RESTORE_SPLASH; }
  bool po_restored(uint16_t g) { return owner == PANEL_DASH && g == gen && phase == RESTORE_DONE; }
  bool po_visible(void) { return session == SESSION_OPEN; }
-@@ -186,6 +186,17 @@ uint16_t po_event(po_event_t ev, bool wake_held, uint32_t now) {
+ bool po_sleep_blocked(void) { return session != SESSION_NONE; }
+@@ -139,7 +140,7 @@ uint16_t po_event(po_event_t ev, bool wake_held, uint32_t now) {
+         case PO_EV_OPENER:
+             if (session == SESSION_PENDING) return cancel_pending();
+             if (session == SESSION_OPEN) return do_close();
+-            if (owner == PANEL_ANIM) return PO_ACT_REFUSED;
++            if (owner == PANEL_ANIM || owner == PANEL_UPLOAD) return PO_ACT_REFUSED;
+             if (owner == PANEL_DASH && wake_held) {
+                 session = SESSION_PENDING;
+                 return (uint16_t)(PO_ACT_OVERLAYS_OFF | PO_ACT_INPUT_CLEAR);
+@@ -152,7 +153,7 @@ uint16_t po_event(po_event_t ev, bool wake_held, uint32_t now) {
+             return 0;
+ 
+         case PO_EV_DBG_PAGE:   /* 10-28: the debug page and back; the camera page is gone */
+-            if (session == SESSION_PENDING || owner == PANEL_ANIM) return PO_ACT_REFUSED;
++            if (session == SESSION_PENDING || owner == PANEL_ANIM || owner == PANEL_UPLOAD) return PO_ACT_REFUSED;
+             if (session == SESSION_OPEN) {
+                 if (owner == PANEL_MENU) return enter_debug(DEBUG_PAGE_HEALTH, true);
+                 return back_to_menu();
+@@ -186,6 +187,32 @@ uint16_t po_event(po_event_t ev, bool wake_held, uint32_t now) {
              if (owner != PANEL_ANIM) return PO_ACT_REFUSED;
              return (uint16_t)(PO_ACT_ANIM_STOP | set_owner(PANEL_DASH) | restore_start());
  
@@ -5505,18 +6325,60 @@ index 2a89463e..a1ad9944 100644
 +            return a;
 +        }
 +
++        case PO_EV_UPLOAD_START: {   /* from the dashboard, the menu or Fn+D; a GIF was stopped before */
++            if (owner == PANEL_ANIM || owner == PANEL_UPLOAD || phase == RESTORE_SPLASH) return PO_ACT_REFUSED;
++            menu_edit_rollback();
++            uint16_t a = (uint16_t)(PO_ACT_EDIT_CANCEL | PO_ACT_INPUT_CLEAR | PO_ACT_OVERLAYS_OFF | PO_ACT_REPEAT_CANCEL | PO_ACT_UPLOAD_OPEN);
++            a |= set_owner(PANEL_UPLOAD);
++            session          = SESSION_NONE;
++            to_diag          = false;
++            close_on_release = false;
++            return a;
++        }
++
++        case PO_EV_UPLOAD_STOP:
++            if (owner != PANEL_UPLOAD) return PO_ACT_REFUSED;
++            return (uint16_t)(PO_ACT_OVERLAYS_REPRIME | set_owner(PANEL_DASH) | restore_start());
++
          case PO_EV_STARTUP:
              return restore_request();
  
+@@ -252,6 +279,7 @@ uint16_t po_loss(uint32_t now) {
+         case PANEL_MENU:  return PO_ACT_RESET_BUFFERS;
+         case PANEL_DEBUG: return PO_ACT_DEBUG_ENTER;
+         case PANEL_ANIM:  return PO_ACT_ANIM_STOP;
++        case PANEL_UPLOAD: return 0;   /* display_loss() repaints its slots */
+     }
+     return 0;
+ }
 diff --git a/keyboards/a_jazz/ak820pro/menu/panel_owner.h b/keyboards/a_jazz/ak820pro/menu/panel_owner.h
-index ab11bd6b..f59f7c6b 100644
+index ab11bd6b..bf087fc2 100644
 --- a/keyboards/a_jazz/ak820pro/menu/panel_owner.h
 +++ b/keyboards/a_jazz/ak820pro/menu/panel_owner.h
-@@ -58,6 +58,7 @@ typedef enum {
+@@ -11,7 +11,7 @@
+ #include <stdint.h>
+ 
+ /* Declaration order is op 27's wire value (sub 5, bytes 8-9 and 12). */
+-typedef enum { PANEL_DASH = 0, PANEL_DEBUG, PANEL_MENU, PANEL_ANIM } panel_owner_t;
++typedef enum { PANEL_DASH = 0, PANEL_DEBUG, PANEL_MENU, PANEL_ANIM, PANEL_UPLOAD } panel_owner_t;
+ typedef enum { SESSION_NONE = 0, SESSION_PENDING, SESSION_OPEN } menu_session_t;
+ typedef enum {
+     RESTORE_SPLASH = 0,   /* boot, until the startup callback */
+@@ -45,6 +45,7 @@ enum {
+     /* 1u << 11 was PO_ACT_DEBUG_CAMERA, Health to Camera in place: retired 10-28 */
+     PO_ACT_ANIM_START       = 1u << 12,
+     PO_ACT_ANIM_STOP        = 1u << 13,
++    PO_ACT_UPLOAD_OPEN      = 1u << 14,  /* the owner's: the upload screen's clear and first paint */
+ };
+ 
+ typedef enum {
+@@ -58,6 +59,9 @@ typedef enum {
      PO_EV_ANIM_START,      /* the header already validated */
      PO_EV_ANIM_STOP,
      PO_EV_STARTUP,         /* the startup callback, or op 27 sub 7 */
 +    PO_EV_GIF,             /* the menu's Show GIF: the session ends, the animation takes the panel */
++    PO_EV_UPLOAD_START,    /* a host is sending a GIF: its progress takes the panel, the menu's session ends */
++    PO_EV_UPLOAD_STOP,
      PO_EV_WAKE_WHILE_OPEN, /* not expected: DSB_MENU blocks deep sleep */
  } po_event_t;
  
@@ -5601,25 +6463,27 @@ index 39865ce1..9cc1ee37 100644
  uint8_t prof_set_field(uint8_t field, uint8_t v);   /* PROF_OK, PROF_INVALID, PROF_BAD */
  /* 12-10, HC_PROFILES sub 11's operations (the settings window's P2): append only. */
 diff --git a/keyboards/a_jazz/ak820pro/power.c b/keyboards/a_jazz/ak820pro/power.c
-index c4776afb..12506175 100644
+index c4776afb..cc6a967f 100644
 --- a/keyboards/a_jazz/ak820pro/power.c
 +++ b/keyboards/a_jazz/ak820pro/power.c
-@@ -376,8 +376,11 @@ void power_task(void) {
+@@ -376,8 +376,13 @@ void power_task(void) {
       * "Charge now" is said again, in this pass, on the dashboard it returns
       * to: its first post may have expired behind them, and the post's sleep
       * hold must start before the next pass's sleep (Astra, 11-23, 11-24). */
 -    if (resv && display_panel_lit_for_owner() && last_input_activity_elapsed() >= RESERVE_SLEEP_MS) {
 -        if (display_owner_close()) reserve_owed = true;
-+    /* A GIF has no timeout of its own: where the screen is lit only for it
-+     * (Lights out), it ends at the same time. */
-+    if ((resv || (mode == POWER_MODE_MINIMAL && display_gif_showing())) && display_panel_lit_for_owner() &&
-+        last_input_activity_elapsed() >= RESERVE_SLEEP_MS) {
-+        if (display_owner_close() && resv) reserve_owed = true;
++    /* A GIF as the home screen goes at once: "Charge now" is the dashboard's.
++     * It comes back when the reserve ends. */
++    if (resv && (display_gif_showing() || (display_panel_lit_for_owner() && last_input_activity_elapsed() >= RESERVE_SLEEP_MS))) {
++        if (display_owner_close()) {
++            reserve_owed = true;
++            display_home();
++        }
      }
      if (resv && reserve_owed) {
          reserve_owed      = false;
 diff --git a/keyboards/a_jazz/ak820pro/rules.mk b/keyboards/a_jazz/ak820pro/rules.mk
-index bbc19b9b..a3a99f3f 100644
+index bbc19b9b..7e5d6395 100644
 --- a/keyboards/a_jazz/ak820pro/rules.mk
 +++ b/keyboards/a_jazz/ak820pro/rules.mk
 @@ -30,6 +30,7 @@ SRC += lockchan_media.c   # what a committed frame means (pure logic)
@@ -5630,6 +6494,14 @@ index bbc19b9b..a3a99f3f 100644
  SRC += graphics/playback.c   # the playback readout's state (pure logic)
  SRC += graphics/batt_text.c  # the battery readout's text, percent or hours (pure logic; the menu's P4)
  SRC += graphics/text_fit.c   # the song text's budgets and cut, per face (pure logic; plans/MENU-8X16-PLAN.md B6)
+@@ -41,6 +42,7 @@ SRC += fault.c      # HardFault / unhandled-vector / halt: terminal records
+ SRC += health.c     # unified health counters; raw HID channel 0x13
+ SRC += kb_eeconfig.c # owner of the persisted kb datablock
+ SRC += bt_ui.c      # wireless slider, BT slot keys, hold-to-pair
++SRC += macro.c        # the owner's macros, from the screen's flash
+ SRC += consumer_mod.c # modified-consumer endpoint-ordering sequencer
+ SRC += param_overlay.c # RGB hold-to-repeat + parameter readout overlay
+ SRC += rgb_effects.c  # the enabled effects' names, for the readout and the menu (P1b)
 diff --git a/keyboards/a_jazz/ak820pro/via.json b/keyboards/a_jazz/ak820pro/via.json
 index bc8384c7..ccd379f0 100644
 --- a/keyboards/a_jazz/ak820pro/via.json

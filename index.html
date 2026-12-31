@@ -31,6 +31,10 @@
       <symbol id="i-release" viewBox="0 0 24 24"><path d="M12 15V5M8 8.5l4-4 4 4M5 19h14" /></symbol>
       <symbol id="i-battery" viewBox="0 0 24 24"><rect x="3" y="7.5" width="15.5" height="9" rx="2.5" /><path d="M21 10.5v3M6.5 10.5v3M10 10.5v3" /></symbol>
       <symbol id="i-profiles" viewBox="0 0 24 24"><path d="m12 4 8.5 4.5L12 13 3.5 8.5zM4 13l8 4.3 8-4.3" /></symbol>
+      <symbol id="i-up" viewBox="0 0 24 24"><path d="m6.500 14 5.500-5.500 5.500 5.500" /></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24"><path d="m6.500 10 5.500 5.500 5.500-5.500" /></symbol>
+      <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M5 11a6 6 0 0 1 6-5h7M15.500 3.500 18 6l-2.500 2.500M19 13a6 6 0 0 1-6 5H6M8.500 15.500 6 18l2.500 2.500" /></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500" /><path d="M9.700 9.700a2.400 2.400 0 1 1 3.400 2.200c-.7.400-1.100.9-1.100 1.700M12 16.600v.1" /></symbol>
       <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5" /></symbol>
       <symbol id="i-close" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11M17.5 6.5l-11 11" /></symbol>
       <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 21 19.5H3z" /><path d="M12 10v4M12 16.9v.1" /></symbol>
@@ -71,6 +75,7 @@
           <ul aria-labelledby="g-keyboard">
             <li data-for="jackrabbit"><a href="#lights"><svg class="icon" aria-hidden="true"><use href="#i-lighting" /></svg><span data-t="navLighting"></span></a></li>
             <li data-for="jackrabbit"><a href="#remap"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><span data-t="navKeys"></span></a></li>
+            <li data-for="jackrabbit"><a href="#macro"><svg class="icon" aria-hidden="true"><use href="#i-macros" /></svg><span data-t="navMacros"></span></a></li>
             <li data-for="jackrabbit"><a href="#power"><svg class="icon" aria-hidden="true"><use href="#i-battery" /></svg><span data-t="navPower"></span></a></li>
             <li data-for="jackrabbit"><a href="#link"><svg class="icon" aria-hidden="true"><use href="#i-link" /></svg><span data-t="navLink"></span></a></li>
             <li data-for="stock"><a href="#lighting"><svg class="icon" aria-hidden="true"><use href="#i-lighting" /></svg><span data-t="navLighting"></span></a></li>
@@ -84,6 +89,7 @@
             <li data-for="jackrabbit"><a href="#profiles"><svg class="icon" aria-hidden="true"><use href="#i-profiles" /></svg><span data-t="navProfiles"></span></a></li>
             <li><a href="#test"><svg class="icon" aria-hidden="true"><use href="#i-test" /></svg><span data-t="navTest"></span></a></li>
             <li data-for="jackrabbit"><a href="#diagnostics"><svg class="icon" aria-hidden="true"><use href="#i-health" /></svg><span data-t="navDiagnostics"></span></a></li>
+            <li><a href="#faq"><svg class="icon" aria-hidden="true"><use href="#i-help" /></svg><span data-t="navFaq"></span></a></li>
           </ul>
         </div>
       </nav>
@@ -537,7 +543,7 @@
               <fieldset class="seg narrow" id="remap-part"><legend class="unseen" data-t="testKnob"></legend><div><label><input type="radio" name="remap-part" value="press" checked /><span data-t="knobPressShort"></span></label><label><input type="radio" name="remap-part" value="left" /><span data-t="knobLeftShort"></span></label><label><input type="radio" name="remap-part" value="right" /><span data-t="knobRightShort"></span></label></div></fieldset>
               <p id="remap-locked" hidden></p>
               <fieldset class="plain stack" id="remap-change">
-                <fieldset class="seg"><legend class="unseen" data-t="keysTitle"></legend><div><label><input type="radio" name="remap-kind" value="key" /><span data-t="actKey"></span></label><label><input type="radio" name="remap-kind" value="media" /><span data-t="actMedia"></span></label><label><input type="radio" name="remap-kind" value="board" /><span data-t="actBoard"></span></label><label id="remap-same"><input type="radio" name="remap-kind" value="same" /><span data-t="actSame"></span></label><label><input type="radio" name="remap-kind" value="off" /><span data-t="actOff"></span></label></div></fieldset>
+                <fieldset class="seg"><legend class="unseen" data-t="keysTitle"></legend><div><label><input type="radio" name="remap-kind" value="key" /><span data-t="actKey"></span></label><label><input type="radio" name="remap-kind" value="media" /><span data-t="actMedia"></span></label><label><input type="radio" name="remap-kind" value="board" /><span data-t="actBoard"></span></label><label id="remap-macros"><input type="radio" name="remap-kind" value="macro" /><span data-t="actMacro"></span></label><label id="remap-same"><input type="radio" name="remap-kind" value="same" /><span data-t="actSame"></span></label><label><input type="radio" name="remap-kind" value="off" /><span data-t="actOff"></span></label></div></fieldset>
                 <p id="remap-other" hidden></p>
                 <div class="pair" data-kind="key">
                   <fieldset class="seg">
@@ -553,6 +559,7 @@
                 </div>
                 <label class="field" data-kind="media"><span data-t="pickMedia"></span><select id="remap-media"></select></label>
                 <label class="field" data-kind="board"><span data-t="pickBoard"></span><select id="remap-function"></select></label>
+                <label class="field" data-kind="macro"><span data-t="pickMacro"></span><select id="remap-macro"></select></label>
                 <p class="hint" data-kind="same" data-t="actSameHint"></p>
                 <p class="hint" data-kind="off" data-t="actOffHint"></p>
               </fieldset>
@@ -574,6 +581,78 @@
             <ol><li data-t="iso1"></li><li data-t="iso2"></li><li data-t="iso3"></li></ol>
             <p class="hint" data-t="isoNote"></p>
           </section>
+        </section>
+
+        <section class="wide" id="macro-page" hidden>
+          <section class="panel" id="bm-old" hidden><h2 data-t="macroOldTitle"></h2><p data-t="macroOldBody"></p></section>
+          <p class="hint" id="bm-reading" data-t="readingBoard" role="status"></p>
+          <details class="panel about" id="bm-about">
+            <summary><h2 data-t="macroWhat"></h2></summary>
+            <p data-t="macroWhatBody"></p>
+            <div class="columns">
+              <div><h3 data-t="macroGood"></h3><ul><li data-t="macroGood1"></li><li data-t="macroGood2"></li><li data-t="macroGood3"></li><li data-t="macroGood4"></li></ul></div>
+              <div><h3 data-t="macroLimits"></h3><ul><li data-t="macroLimit1"></li><li data-t="macroLimit2"></li><li data-t="macroLimit3"></li><li data-t="macroLimit4"></li></ul></div>
+            </div>
+          </details>
+          <section class="panel" id="bm-start" hidden>
+            <div class="split"><h2 data-t="startTitle"></h2><button type="button" class="close" id="bm-start-close" data-t-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button></div>
+            <fieldset class="plain starters" id="bm-start-form"><button type="button" data-start="text"><svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg><b data-t="startText"></b><small data-t="startTextBody"></small></button><button type="button" data-start="shot"><svg class="icon" aria-hidden="true"><use href="#i-image" /></svg><b data-t="startShot"></b><small data-t="startShotBody"></small></button><button type="button" data-start="app"><svg class="icon" aria-hidden="true"><use href="#i-search" /></svg><b data-t="startApp"></b><small data-t="startAppBody"></small></button><button type="button" data-start="repeat"><svg class="icon" aria-hidden="true"><use href="#i-repeat" /></svg><b data-t="startRepeat"></b><small data-t="startRepeatBody"></small></button><button type="button" data-start="empty"><svg class="icon" aria-hidden="true"><use href="#i-macros" /></svg><b data-t="startEmpty"></b><small data-t="startEmptyBody"></small></button></fieldset>
+          </section>
+          <fieldset class="plain" id="bm-form">
+            <div class="macro-work" id="bm-work">
+              <div class="macro-side">
+                <div class="macro-list" id="bm-list" role="group" data-t-label="navMacros"></div>
+                <button type="button" class="cap" id="bm-create" data-t="macroCreate"></button>
+                <p class="hint" id="bm-room"></p>
+              </div>
+              <div class="stack" id="bm-editor">
+                <section class="panel">
+                  <div class="split">
+                    <label class="field"><span data-t="macroName"></span><input type="text" id="bm-name" autocomplete="off" spellcheck="false" /></label>
+                    <button type="button" class="cap danger" id="bm-delete" data-t="macroDelete"></button>
+                  </div>
+                </section>
+                <section class="panel">
+                  <div><h2 data-t="macroDoes"></h2><p class="hint" data-t="macroDoesHint"></p></div>
+                  <p id="bm-none" data-t="macroStepsNone"></p>
+                  <ol class="macro-steps" id="bm-steps"></ol>
+                  <div class="record">
+                    <button type="button" class="cap cap-primary" id="bm-record"></button>
+                    <div class="beside" id="bm-adding">
+                      <button type="button" class="cap" id="bm-add-text" data-t="addText"></button>
+                      <button type="button" class="cap" id="bm-add-tap" data-t="addTap"></button>
+                      <button type="button" class="cap" id="bm-add-wait" data-t="addWait"></button>
+                    </div>
+                    <div id="bm-live-box" hidden><p id="bm-live" role="status"></p><p class="hint" data-t="recordHint"></p></div>
+                  </div>
+                  <label class="switch"><input type="checkbox" role="switch" id="bm-timing" /><span><b data-t="recordTiming"></b><span class="hint" data-t="recordTimingHint"></span></span></label>
+                  <p class="hint" id="bm-length"></p>
+                </section>
+                <section class="panel">
+                  <div><h2 data-t="macroKey"></h2><p class="hint" id="bm-keys-hint"></p></div>
+                  <div class="split">
+                    <fieldset class="seg"><legend data-t="macroPressWay"></legend><div><label><input type="radio" name="bm-layer" value="fn" checked /><span data-t="layerFn"></span></label><label><input type="radio" name="bm-layer" value="base" /><span data-t="layerBase"></span></label></div></fieldset>
+                    <div class="beside"><span id="bm-on" class="tags"></span><span class="hint" id="bm-on-none" data-t="macroOnNone"></span></div>
+                  </div>
+                  <div class="board" id="bm-board"><div id="bm-keys" role="group" data-t-label="boardKeys"></div></div>
+                  <p class="hint" id="bm-side"></p>
+                </section>
+                <section class="panel">
+                  <h2 data-t="macroHow"></h2>
+                  <div><fieldset class="seg"><legend class="unseen" data-t="macroMode"></legend><div><label><input type="radio" name="bm-play" value="once" checked /><span data-t="macroOnce"></span></label><label><input type="radio" name="bm-play" value="times" /><span data-t="macroTimes"></span></label><label><input type="radio" name="bm-play" value="toggle" /><span data-t="macroToggle"></span></label><label><input type="radio" name="bm-play" value="hold" /><span data-t="macroHold"></span></label></div></fieldset><p class="hint" id="bm-play-hint"></p></div>
+                  <div class="beside">
+                    <label class="same" id="bm-times-row"><span data-t="macroRounds"></span><input type="number" id="bm-times" step="1" /></label>
+                    <label class="same" id="bm-pause-row"><span data-t="macroPause"></span><input type="number" id="bm-pause" min="0" step="any" /> <span data-t="secondsUnit"></span></label>
+                  </div>
+                  <div><fieldset class="seg narrow"><legend data-t="macroPace"></legend><div><label><input type="radio" name="bm-pace" value="fast" /><span data-t="paceFast"></span></label><label><input type="radio" name="bm-pace" value="normal" checked /><span data-t="paceNormal"></span></label><label><input type="radio" name="bm-pace" value="slow" /><span data-t="paceSlow"></span></label></div></fieldset><p class="hint" data-t="macroPaceHint"></p></div>
+                </section>
+                <section class="panel">
+                  <label class="field"><span data-t="macroTry"></span><textarea id="bm-try" rows="2" spellcheck="false" autocomplete="off"></textarea></label>
+                  <p class="hint" id="bm-try-hint"></p>
+                </section>
+              </div>
+            </div>
+          </fieldset>
         </section>
 
         <section class="wide" id="power-page" hidden>
@@ -684,6 +763,12 @@
               </section>
             </div>
           </div>
+        </section>
+
+        <section class="wide" id="faq-page" hidden>
+          <input type="search" id="faq-search" data-t-label="faqSearch" autocomplete="off" />
+          <p id="faq-nothing" data-t="faqNothing" role="status" hidden></p>
+          <div class="faq-list" id="faq-list"></div>
         </section>
 
         <section class="later" id="later" hidden>
