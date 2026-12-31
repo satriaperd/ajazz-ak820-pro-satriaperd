@@ -712,7 +712,7 @@ index 1c4b3a8f..52833e53 100644
  
  #ifdef PARAM_OVERLAY
 diff --git a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
-index abf95ab3..edfbe8e1 100644
+index abf95ab3..847b6a72 100644
 --- a/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
 +++ b/keyboards/a_jazz/ak820pro/graphics/lcd_bus.c
 @@ -25,6 +25,8 @@
@@ -745,7 +745,7 @@ index abf95ab3..edfbe8e1 100644
 -#define ANIM_ROOM   ((FLASH_ASSET_BASE - ANIM_BASE - ANIM_HDR) / ANIM_STRIDE)
 -#define ANIM_MAX    (ANIM_ROOM < 255u ? ANIM_ROOM : 255u)
 +// The owner's GIFs: three slots between the stock pictures and the asset region
-+// (AK820 Setup's src/protocol/screen-memory.ts writes them). GIF_BASE holds a
++// (Orange Leaf's src/protocol/screen-memory.ts writes them). GIF_BASE holds a
 +// 4K sector per slot, its header:
 +//   0-3 "AKG1", 4 the frame count, 5-7 zero, 8-11 the id (LE, the host's),
 +//   12-92 each frame's time in 10 ms, 93-95 zero, 96-99 CRC-32 (LE) of 0-95
@@ -897,11 +897,12 @@ index abf95ab3..edfbe8e1 100644
  }
  
  // True while the flash-animation player owns the bus. The bit-banged RTC I2C (SCL=A14,
-@@ -1599,47 +1635,85 @@ void lcd_blit_flash_probe(uint32_t src, uint16_t w, uint16_t h) {
+@@ -1599,47 +1635,89 @@ void lcd_blit_flash_probe(uint32_t src, uint16_t w, uint16_t h) {
      gpio_write_pin(FLASH_CS, 1); cs(1);
  }
  
 -void anim_toggle(void) {
++/* Sends the current picture to the screen and notes how long it stays. */
 +static void anim_frame(void) {
 +    uint8_t d = 0;
 +    flash_read_bytes(gif_header(anim_slot) + 12u + anim_idx, &d, 1);
@@ -910,8 +911,10 @@ index abf95ab3..edfbe8e1 100644
 +    blit_arm(gif_picture(anim_slot, anim_idx));
 +}
 +
++/* A host has unlocked the memory and used it less than 3 seconds ago. */
 +bool flash_host_writing(void) { return flash_unlocked && timer_elapsed32(gif_written_at) < 3000u; }
 +
++/* The slots that hold a good GIF, a bit each. */
 +uint8_t gif_filled(void) {
      lcd_flash_init();
 -    if (!anim_on) {
@@ -980,6 +983,7 @@ index abf95ab3..edfbe8e1 100644
 +    return GIF_SHOWN;
 +}
 +
++/* Ends the GIF and hands the screen back to the clock. */
 +void anim_stop(void) {
 +    if (!anim_on) return;
 +    anim_on = false;
@@ -1063,12 +1067,12 @@ index 2ebbe583..557d3fb4 100644
  // Uploaded by `ak820ctl flash write 0x0CE0000 flash_assets.bin`. The asset
 diff --git a/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h b/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h
 new file mode 100644
-index 00000000..9288994e
+index 00000000..73fd2e10
 --- /dev/null
 +++ b/keyboards/a_jazz/ak820pro/graphics/res/menu_theme_assets.h
 @@ -0,0 +1,149 @@
-+// Dibuat oleh firmware/theme/buat-menu.py. Jangan diedit manual.
-+// Huruf dan ikon menu: 4 bit per piksel, tiap baris mulai di byte baru.
++// Made by firmware/theme/make-menu.py. Don't edit by hand.
++// Letters and icons of the menu: 4 bits per pixel, every row starts on a new byte.
 +#pragma once
 +#include <stdint.h>
 +enum { MF_H = 12, MF_GEIST_W = 6, MF_BIG_W = 15, MF_BIG_H = 19, MI_ICON = 12 };
@@ -1214,15 +1218,15 @@ index 00000000..9288994e
 +static const uint8_t mf_roboto_w[95] = {2, 2, 3, 6, 5, 6, 5, 2, 3, 3, 4, 5, 2, 2, 3, 4, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 2, 2, 4, 5, 5, 4, 8, 6, 5, 6, 6, 5, 5, 6, 6, 2, 5, 5, 5, 8, 6, 6, 6, 6, 5, 5, 5, 6, 6, 8, 6, 5, 5, 2, 4, 2, 4, 4, 3, 5, 5, 5, 5, 5, 3, 5, 5, 2, 2, 4, 2, 8, 5, 5, 5, 5, 3, 5, 3, 5, 4, 6, 4, 4, 4, 3, 2, 3, 6};
 +static const uint16_t mf_roboto_off[95] = {0, 12, 24, 48, 84, 120, 156, 192, 204, 228, 252, 276, 312, 324, 336, 360, 384, 420, 456, 492, 528, 564, 600, 636, 672, 708, 744, 756, 768, 792, 828, 864, 888, 936, 972, 1008, 1044, 1080, 1116, 1152, 1188, 1224, 1236, 1272, 1308, 1344, 1392, 1428, 1464, 1500, 1536, 1572, 1608, 1644, 1680, 1716, 1764, 1800, 1836, 1872, 1884, 1908, 1920, 1944, 1968, 1992, 2028, 2064, 2100, 2136, 2172, 2196, 2232, 2268, 2280, 2292, 2316, 2328, 2376, 2412, 2448, 2484, 2520, 2544, 2580, 2604, 2640, 2664, 2700, 2724, 2748, 2772, 2796, 2808, 2832};
 +static const uint8_t mf_roboto[2868] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 58, 58, 58, 58, 41, 0, 42, 1, 0, 0, 0, 0, 35, 80, 85, 160, 84, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 16, 0, 161, 160, 2, 164, 128, 9, 203, 162, 2, 119, 32, 75, 205, 144, 7, 58, 0, 10, 26, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 0, 177, 0, 12, 156, 16, 58, 9, 64, 29, 32, 0, 5, 216, 0, 17, 10, 64, 104, 8, 80, 28, 188, 16, 0, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 16, 0, 73, 160, 48, 114, 146, 128, 58, 168, 16, 1, 55, 48, 0, 151, 137, 3, 121, 26, 2, 21, 152, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 0, 11, 155, 0, 13, 12, 0, 11, 167, 0, 10, 209, 48, 104, 105, 192, 119, 11, 160, 28, 171, 208, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 66, 115, 98, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 8, 64, 12, 0, 57, 0, 88, 0, 88, 0, 73, 0, 27, 0, 10, 32, 2, 144, 0, 16, 0, 0, 113, 0, 41, 0, 11, 16, 7, 80, 6, 112, 5, 112, 7, 96, 9, 48, 11, 0, 115, 0, 16, 0, 0, 0, 0, 16, 3, 128, 154, 187, 10, 193, 40, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 176, 0, 0, 208, 0, 124, 252, 96, 17, 209, 0, 0, 208, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 104, 133, 48, 0, 0, 0, 0, 0, 0, 70, 70, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 59, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 131, 0, 176, 3, 128, 8, 48, 11, 0, 41, 0, 116, 0, 112, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 156, 0, 88, 9, 64, 103, 7, 80, 118, 7, 96, 103, 8, 80, 73, 10, 48, 11, 187, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 23, 210, 0, 37, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 178, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 49, 0, 44, 156, 16, 118, 9, 64, 0, 11, 32, 0, 74, 0, 2, 193, 0, 11, 48, 0, 110, 187, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 44, 155, 0, 85, 11, 48, 0, 28, 16, 4, 202, 0, 0, 10, 48, 102, 10, 48, 44, 170, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 109, 0, 1, 189, 0, 7, 93, 0, 27, 13, 0, 137, 110, 64, 70, 110, 64, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 34, 16, 12, 187, 48, 12, 0, 0, 13, 167, 0, 7, 43, 80, 0, 6, 128, 56, 7, 96, 10, 172, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 5, 198, 0, 28, 16, 0, 75, 167, 0, 92, 43, 64, 88, 6, 96, 59, 8, 80, 10, 187, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 16, 89, 156, 96, 0, 11, 16, 0, 43, 0, 0, 133, 0, 0, 193, 0, 4, 144, 0, 10, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 156, 0, 73, 10, 48, 43, 44, 16, 11, 187, 0, 88, 9, 64, 104, 9, 80, 28, 171, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 48, 0, 28, 154, 0, 103, 11, 32, 118, 9, 64, 75, 61, 64, 6, 139, 48, 0, 28, 0, 7, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 19, 56, 0, 0, 0, 74, 1, 0, 0, 0, 0, 0, 18, 71, 0, 0, 1, 89, 118, 48, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 168, 107, 48, 59, 129, 0, 105, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 60, 204, 32, 0, 0, 0, 59, 187, 32, 1, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 60, 96, 0, 1, 124, 32, 4, 184, 16, 89, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 76, 183, 82, 28, 0, 89, 1, 193, 6, 112, 0, 0, 6, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 138, 169, 16, 8, 64, 2, 128, 25, 9, 162, 144, 85, 86, 100, 98, 100, 146, 131, 99, 100, 161, 146, 129, 70, 107, 169, 128, 11, 1, 1, 0, 3, 167, 130, 0, 0, 2, 16, 0, 0, 0, 0, 0, 17, 0, 0, 183, 0, 1, 203, 0, 5, 122, 32, 10, 54, 112, 30, 171, 176, 89, 34, 193, 148, 0, 134, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 33, 0, 77, 172, 80, 74, 3, 176, 74, 23, 128, 77, 173, 64, 74, 1, 192, 74, 2, 192, 78, 204, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 9, 170, 160, 59, 0, 194, 104, 0, 33, 104, 0, 0, 88, 0, 49, 43, 0, 193, 8, 204, 128, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 32, 0, 77, 172, 64, 74, 1, 208, 74, 0, 193, 74, 0, 193, 74, 0, 209, 74, 3, 192, 78, 203, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 34, 16, 77, 170, 80, 74, 0, 0, 74, 17, 0, 77, 170, 32, 74, 0, 0, 74, 0, 0, 78, 204, 112, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 34, 16, 77, 170, 80, 74, 0, 0, 74, 0, 0, 78, 204, 16, 74, 0, 0, 74, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 11, 170, 160, 74, 0, 178, 104, 0, 0, 104, 8, 146, 104, 3, 179, 60, 0, 163, 8, 203, 177, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 17, 74, 0, 118, 74, 0, 118, 74, 17, 134, 77, 170, 214, 74, 0, 118, 74, 0, 118, 74, 0, 118, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 59, 59, 59, 59, 59, 59, 59, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 12, 32, 0, 12, 32, 0, 12, 32, 0, 12, 32, 0, 12, 32, 164, 13, 16, 76, 200, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 32, 74, 4, 176, 74, 29, 32, 74, 181, 0, 78, 228, 0, 76, 60, 0, 74, 8, 112, 74, 1, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 74, 0, 0, 78, 204, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 16, 79, 32, 8, 192, 78, 112, 13, 192, 74, 176, 58, 192, 74, 177, 134, 192, 74, 102, 194, 192, 74, 29, 146, 192, 74, 11, 66, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 17, 78, 16, 118, 78, 128, 118, 74, 177, 118, 74, 88, 118, 74, 11, 150, 74, 4, 230, 74, 0, 182, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 9, 186, 160, 59, 0, 179, 104, 0, 134, 104, 0, 118, 88, 0, 133, 44, 0, 179, 8, 204, 128, 0, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 33, 0, 77, 171, 128, 74, 0, 209, 74, 0, 194, 77, 154, 160, 75, 50, 0, 74, 0, 0, 74, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 0, 10, 171, 144, 74, 0, 179, 103, 0, 133, 103, 0, 133, 103, 0, 133, 59, 0, 194, 8, 204, 160, 0, 18, 195, 0, 0, 16, 0, 0, 0, 0, 0, 0, 2, 33, 0, 61, 172, 80, 58, 2, 192, 58, 2, 192, 61, 172, 80, 59, 45, 16, 58, 7, 112, 58, 1, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 0, 28, 156, 64, 88, 3, 160, 60, 32, 0, 5, 203, 32, 16, 6, 160, 119, 3, 176, 27, 188, 64, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 32, 122, 234, 144, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 32, 88, 0, 208, 88, 0, 208, 88, 0, 208, 88, 0, 208, 88, 0, 208, 73, 0, 208, 11, 188, 96, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 0, 17, 149, 0, 179, 74, 1, 208, 13, 5, 144, 10, 57, 64, 5, 124, 0, 1, 218, 0, 0, 181, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 16, 1, 0, 17, 133, 10, 96, 163, 88, 12, 144, 193, 43, 42, 176, 192, 12, 86, 164, 160, 11, 162, 122, 112, 8, 208, 62, 64, 5, 160, 14, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 0, 32, 75, 3, 192, 12, 58, 64, 4, 204, 0, 0, 215, 0, 5, 189, 0, 13, 41, 96, 106, 2, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 32, 0, 32, 150, 3, 192, 44, 9, 80, 10, 76, 0, 3, 231, 0, 0, 209, 0, 0, 193, 0, 0, 193, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 34, 16, 90, 172, 144, 0, 12, 32, 0, 105, 0, 1, 193, 0, 8, 96, 0, 44, 0, 0, 141, 204, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 18, 92, 88, 88, 88, 88, 88, 88, 88, 90, 40, 0, 0, 0, 16, 0, 132, 0, 57, 0, 12, 0, 9, 48, 4, 128, 0, 192, 0, 147, 0, 52, 0, 0, 0, 0, 33, 140, 28, 28, 28, 28, 28, 28, 28, 76, 102, 0, 0, 0, 1, 0, 10, 80, 27, 160, 86, 161, 65, 50, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 171, 186, 0, 0, 0, 0, 0, 0, 68, 0, 27, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 98, 0, 60, 109, 0, 18, 76, 32, 44, 109, 32, 103, 12, 32, 61, 189, 48, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 52, 0, 0, 88, 0, 0, 88, 83, 0, 93, 108, 48, 88, 6, 112, 88, 6, 112, 88, 8, 96, 92, 188, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 98, 0, 60, 108, 16, 118, 4, 32, 133, 0, 0, 103, 6, 32, 28, 171, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 32, 0, 9, 64, 3, 89, 64, 60, 109, 64, 118, 9, 64, 133, 9, 64, 119, 9, 64, 28, 172, 64, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 98, 0, 44, 108, 16, 119, 42, 64, 139, 153, 48, 103, 1, 0, 28, 172, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 144, 13, 64, 62, 64, 78, 80, 13, 0, 13, 0, 13, 0, 13, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 83, 16, 60, 109, 64, 118, 9, 64, 133, 9, 64, 103, 9, 64, 28, 173, 64, 1, 25, 64, 27, 171, 0, 0, 16, 0, 0, 0, 0, 52, 0, 0, 88, 0, 0, 88, 83, 0, 93, 109, 16, 88, 10, 48, 88, 10, 48, 88, 10, 48, 88, 10, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 55, 19, 73, 73, 73, 73, 73, 0, 0, 0, 0, 17, 70, 34, 88, 88, 88, 88, 88, 88, 197, 16, 0, 0, 52, 0, 88, 0, 88, 4, 88, 105, 90, 192, 94, 192, 88, 119, 88, 12, 0, 0, 0, 0, 0, 0, 0, 36, 73, 73, 73, 73, 73, 73, 73, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 38, 16, 92, 109, 168, 176, 88, 10, 48, 208, 88, 10, 48, 208, 88, 10, 48, 208, 88, 10, 48, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 0, 93, 109, 16, 88, 10, 48, 88, 10, 48, 88, 10, 48, 88, 10, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 98, 0, 44, 108, 32, 118, 6, 128, 133, 5, 128, 103, 7, 112, 27, 171, 16, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 35, 83, 0, 92, 109, 48, 88, 7, 96, 88, 6, 112, 88, 8, 96, 92, 172, 16, 88, 16, 0, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 83, 16, 60, 109, 64, 118, 9, 64, 133, 9, 64, 119, 9, 64, 28, 173, 64, 0, 25, 64, 0, 9, 64, 0, 1, 0, 0, 0, 0, 0, 0, 0, 35, 80, 93, 96, 88, 0, 88, 0, 88, 0, 88, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 97, 0, 60, 108, 0, 75, 18, 0, 5, 199, 0, 68, 13, 16, 44, 170, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 23, 0, 93, 48, 109, 48, 28, 0, 28, 0, 28, 0, 13, 96, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 34, 3, 16, 87, 10, 48, 87, 10, 48, 87, 10, 48, 88, 11, 48, 29, 189, 48, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 4, 133, 28, 73, 87, 11, 131, 10, 192, 5, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 49, 19, 3, 132, 92, 12, 88, 156, 28, 27, 182, 136, 12, 146, 229, 9, 80, 209, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 50, 4, 74, 90, 10, 194, 6, 192, 28, 148, 119, 44, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 65, 4, 149, 43, 73, 103, 28, 162, 10, 192, 6, 144, 7, 80, 108, 0, 16, 0, 0, 0, 0, 0, 0, 0, 37, 84, 55, 155, 0, 179, 6, 128, 28, 16, 141, 187, 0, 0, 0, 0, 0, 0, 0, 0, 2, 112, 10, 48, 12, 16, 12, 16, 75, 0, 91, 0, 12, 16, 12, 16, 10, 48, 2, 112, 0, 0, 0, 1, 41, 41, 41, 41, 41, 41, 41, 41, 19, 0, 0, 0, 114, 0, 42, 0, 13, 0, 13, 0, 11, 80, 10, 80, 13, 0, 13, 0, 42, 0, 114, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 27, 177, 83, 70, 76, 177, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
-+static const uint8_t mf_bar_fill[16] = {0, 2, 10, 14, 2, 14, 15, 15, 10, 15, 15, 15, 14, 15, 15, 15};   /* sudut kiri atas bar, 0-15 */
++static const uint8_t mf_bar_fill[16] = {0, 2, 10, 14, 2, 14, 15, 15, 10, 15, 15, 15, 14, 15, 15, 15};   /* a bar's top left corner, 0-15 */
 +static const uint8_t mf_bar_ring[16] = {0, 2, 10, 14, 2, 14, 6, 1, 10, 6, 0, 0, 14, 1, 0, 0};
 diff --git a/keyboards/a_jazz/ak820pro/graphics/res/theme_assets.h b/keyboards/a_jazz/ak820pro/graphics/res/theme_assets.h
 new file mode 100644
-index 00000000..6d89cd7b
+index 00000000..a451b9e3
 --- /dev/null
 +++ b/keyboards/a_jazz/ak820pro/graphics/res/theme_assets.h
 @@ -0,0 +1,39 @@
-+// Dibuat oleh firmware/theme/buat-aset.py. Jangan diedit manual.
++// Made by firmware/theme/make-assets.py. Don't edit by hand.
 +#pragma once
 +enum {
 +    THEME_ICON_ID      = 12,  THEME_ICON_W = 16, THEME_ICON_H = 16, THEME_ICON_N = 22,
@@ -1263,12 +1267,12 @@ index 00000000..6d89cd7b
 +#define THEME_MONTH_WIDTHS { 34, 37, 27, 21, 19, 22, 18, 30, 45, 34, 43, 42 }
 diff --git a/keyboards/a_jazz/ak820pro/graphics/res/theme_title_font.h b/keyboards/a_jazz/ak820pro/graphics/res/theme_title_font.h
 new file mode 100644
-index 00000000..07402a9f
+index 00000000..6c791873
 --- /dev/null
 +++ b/keyboards/a_jazz/ak820pro/graphics/res/theme_title_font.h
 @@ -0,0 +1,102 @@
-+// Dibuat oleh firmware/theme/buat-aset.py. Jangan diedit manual.
-+// Geist Mono SemiBold 12 px, '!' sampai '~', 2 bit per piksel.
++// Made by firmware/theme/make-assets.py. Don't edit by hand.
++// Geist Mono SemiBold 12 px, '!' to '~', 2 bits per pixel.
 +#pragma once
 +#include <stdint.h>
 +#define TITLE_CELL_W 7
@@ -1371,11 +1375,16 @@ index 00000000..07402a9f
 +};
 diff --git a/keyboards/a_jazz/ak820pro/graphics/theme.c b/keyboards/a_jazz/ak820pro/graphics/theme.c
 new file mode 100644
-index 00000000..a27fd5e8
+index 00000000..b985e67f
 --- /dev/null
 +++ b/keyboards/a_jazz/ak820pro/graphics/theme.c
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,283 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
++/* How the home screen works: every spot is a cell that shows one tile (a picture
++ * or a character) from a font in the screen's memory. theme_compose() works out
++ * which tile each cell should show (`want`); theme_step() compares that with
++ * what is on the panel (`shown`) and paints one difference a pass. So a second
++ * that ticks costs one digit, not a whole screen. */
 +#include "graphics/theme.h"
 +#include "graphics/lcd_bus.h"
 +#include "graphics/res/theme_assets.h"
@@ -1428,6 +1437,7 @@ index 00000000..a27fd5e8
 +static uint32_t scroll_at, scroll_wait;
 +static const uint8_t month_w[12] = THEME_MONTH_WIDTHS;
 +
++/* Is a font in the screen's memory exactly as this firmware was built for? */
 +static bool font_ok(uint16_t id, uint8_t w, uint8_t h, uint8_t n) {
 +    const flash_asset_t *a = flash_asset(id);
 +    return a && a->fmt == 1 && a->cell_w == w && a->cell_h == h && a->first == ' ' && a->count == n;
@@ -1442,6 +1452,7 @@ index 00000000..a27fd5e8
 +}
 +bool theme_on(void) { return on; }
 +
++/* The title from its beginning, at rest. */
 +static void title_restart(void) {
 +    title_off   = 0;
 +    title_todo  = title ? 3 : 0;
@@ -1471,6 +1482,7 @@ index 00000000..a27fd5e8
 +        i++;
 +    }
 +}
++/* Moves a long title on by a pixel when its time has come. */
 +static void title_scroll(void) {
 +    if (!title || !title_max || title_todo || clear_left || !known) return;
 +    uint32_t now = timer_read32();
@@ -1518,8 +1530,12 @@ index 00000000..a27fd5e8
 +    return THEME_MONTH_ID;
 +}
 +
++/* The tile of a number's last digit. */
 +static uint8_t digit(uint16_t v) { return (uint8_t)(v % 10u + 1u); }
 +
++/* From the keyboard's state to tiles. Top row: mode, connection, Win Lock,
++ * battery. Middle: the clock and date, or a song. Bottom: a short message, Fn
++ * and Caps Lock. */
 +void theme_compose(const theme_in_t *in) {
 +    uint8_t  w[CELLS] = {0};
 +    theme_clock_t clock = in->title ? THEME_CLOCK_NONE : in->clock;   /* a song takes the clock's place */
@@ -1611,6 +1627,7 @@ index 00000000..a27fd5e8
 +    memcpy(want, w, sizeof want);
 +}
 +
++/* One piece of painting: first clearing, then the title, then a cell. */
 +bool theme_step(void) {
 +    title_scroll();
 +    if (!theme_pending()) return true;
@@ -2169,10 +2186,10 @@ index 09207551..c5cabf65 100644
  #endif
 diff --git a/keyboards/a_jazz/ak820pro/macro.c b/keyboards/a_jazz/ak820pro/macro.c
 new file mode 100644
-index 00000000..076ed49b
+index 00000000..7f9629ea
 --- /dev/null
 +++ b/keyboards/a_jazz/ak820pro/macro.c
-@@ -0,0 +1,307 @@
+@@ -0,0 +1,320 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/* The owner's macros: see macro.h. */
 +#include "macro.h"
@@ -2214,6 +2231,8 @@ index 00000000..076ed49b
 +
 +static uint32_t bank_at(uint8_t b) { return MACRO_BASE + b * MACRO_BANK; }
 +
++/* Finds the bank to use: checks the head of each, then its checksum 256 bytes
++ * a pass. */
 +static void load_task(void) {
 +    if (mem.done || flash_host_writing() || lcd_blit_busy() || flash_busy()) return;
 +    if (mem.next > 1u) { mem.done = true; return; }
@@ -2261,6 +2280,7 @@ index 00000000..076ed49b
 +static uint8_t  win[32];        /* the steps around run.pos */
 +static uint16_t win_at;
 +static uint8_t  win_n;
++/* One byte of the steps, read from the flash 32 at a time. */
 +static uint8_t step_byte(uint16_t pos) {
 +    if (pos < win_at || pos >= win_at + win_n) {
 +        uint16_t n = run.end - pos;
@@ -2273,6 +2293,8 @@ index 00000000..076ed49b
 +
 +/* What register_code() knows and this board can send; the bitmap holds them. */
 +static bool key_ok(uint8_t k) { return (k >= KC_A && k <= KC_EXSEL) || (k >= KC_AUDIO_MUTE && k <= KC_LAUNCHPAD) || IS_MODIFIER_KEYCODE(k); }
++/* Holds modifiers (Shift and the like) for the macro; gives back those it
++ * really pressed. */
 +static uint8_t mods_down(uint8_t m) {
 +    m &= (uint8_t)~get_mods();   /* one a finger holds stays the finger's */
 +    if (m) {
@@ -2287,6 +2309,7 @@ index 00000000..076ed49b
 +    run.held_mods &= (uint8_t)~m;
 +    unregister_mods(m);
 +}
++/* Presses a key and remembers it, so it can always be let go. */
 +static void key_down(uint8_t k) {
 +    if (!key_ok(k)) return;
 +    if (IS_MODIFIER_KEYCODE(k)) { (void)mods_down(MOD_BIT(k)); return; }
@@ -2300,12 +2323,14 @@ index 00000000..076ed49b
 +    run.held[k >> 3] &= (uint8_t)~(1u << (k & 7));
 +    unregister_code(k);
 +}
++/* Lets go of everything the macro still holds. */
 +static void let_go(void) {
 +    for (uint8_t i = 0; i < sizeof run.held; i++)
 +        for (uint8_t b = 0; run.held[i]; b++) key_up((uint8_t)(i * 8u + b));
 +    mods_up(run.held_mods);
 +}
 +
++/* A short message on the keyboard's screen. */
 +static void say(const char *text) {
 +#ifdef PARAM_OVERLAY
 +    display_set_param_status(text);
@@ -2320,6 +2345,8 @@ index 00000000..076ed49b
 +    run.slot = NONE;
 +}
 +
++/* Starts the macro of a slot, after checking that its steps lie inside the
++ * bank. */
 +static void begin(uint8_t slot) {
 +    uint8_t e[ENTRY];
 +    if (mem.bank == NONE) { say("No macro"); return; }
@@ -2349,6 +2376,7 @@ index 00000000..076ed49b
 +    mem.bank = NONE;
 +}
 +
++/* A press only asks for a macro; macro_task() starts it. */
 +bool macro_key(uint16_t keycode, bool pressed) {
 +    if (keycode < QK_MACRO || keycode >= QK_MACRO + MACRO_SLOTS) {
 +        /* Esc stops any of them, the one about to take over too, and still is Esc. */
@@ -2434,6 +2462,8 @@ index 00000000..076ed49b
 +    if (!run.mods) { run.phase = 2; key_down(run.key); }   /* nothing to hold first */
 +}
 +
++/* Runs the next step when its time has come, and stops when the computer can't
++ * receive it. */
 +void macro_task(void) {
 +    load_task();
 +    if (run.slot == NONE) {
@@ -2532,7 +2562,7 @@ index 00000000..ee0c1072
 +bool macro_info(uint8_t out[10]);
 +bool macro_read(uint16_t offset, uint8_t *out, uint8_t n);
 diff --git a/keyboards/a_jazz/ak820pro/menu/menu.c b/keyboards/a_jazz/ak820pro/menu/menu.c
-index c7827c59..29f55c0a 100644
+index c7827c59..0737e29d 100644
 --- a/keyboards/a_jazz/ak820pro/menu/menu.c
 +++ b/keyboards/a_jazz/ak820pro/menu/menu.c
 @@ -1,9 +1,9 @@
@@ -2545,7 +2575,7 @@ index c7827c59..29f55c0a 100644
 +/* The configuration menu: the tree, the transitions and the signatures (one
 + * lit row at most) of plans/CONFIG-MENU-P1-DESIGN.md, on C3/C4's slots. The
 + * rows' order, the words and everything drawn are the owner's design
-+ * (firmware/theme/aset/menu, 12-30). */
++ * (firmware/theme/assets/menu, 12-30). */
  #include "menu.h"
  
  #include <stdio.h>
@@ -2564,7 +2594,7 @@ index c7827c59..29f55c0a 100644
  
  /* --- The tree ---------------------------------------------------------------
   * Every row a node of its own (options included: the top level's "Clock 24h"
-@@ -61,251 +58,54 @@ enum {
+@@ -61,359 +58,132 @@ enum {
      N_BV2,                                                      /* 57: Battery's third readout, Both (JD, 10-26) */
      N_DEFAULTS,                                                 /* 58: Reset settings (JD, 10-27), its confirm as a frame */
      N_PROBE, N_PROW,                                            /* 59-60: dev builds' Floor probe (11-04; the Write test's, 10-27 to 11-04); a row's index in val */
@@ -2809,6 +2839,7 @@ index c7827c59..29f55c0a 100644
 - * 1-3), and the current slot's link in six cells by ENV_LINK_* state. */
 -static const char *const link_names[5] = {"USB", "2.4G", "BT 1", "BT 2", "BT 3"};
 +static const char *const clock_short_by_enum[CLOCK_ROWS] = {"24h", "12h", "Off", "24h", "24h", "12h"};   /* DISPLAY_CLOCK_*, the format alone */
++/* The clock setting taken apart: do the seconds show, is it a 12-hour clock? */
 +static bool clock_seconds(uint8_t m) { return m < 2u; }
 +static bool clock_twelve(uint8_t m) { return m == 1u || m == 5u; }
 +#define BATT_ICON 4u         /* BATT_VIEW_ICON; every other view is the percent */
@@ -2849,9 +2880,11 @@ index c7827c59..29f55c0a 100644
  static bool two_tone(void) {
      env_rgb_t c;
      env_rgb_get(&c);
-@@ -313,107 +113,74 @@ static bool two_tone(void) {
+     return env_effect_two_tone(c.mode);
  }
  
++/* The words of a row. Those that depend on a value are put together in
++ * row_scene(). */
  static const char *label_of(uint8_t node) {
 -    if (large()) {   /* Large's shorter words (the mock-up's W_LABEL; Connection's always needed with its value) */
 -        switch (node) {
@@ -3018,7 +3051,7 @@ index c7827c59..29f55c0a 100644
  
  /* --- State ------------------------------------------------------------------ */
  
-@@ -426,33 +193,12 @@ static uint8_t  title_id;                   /* the latched title: a screen's, a
+@@ -426,33 +196,12 @@ static uint8_t  title_id;                   /* the latched title: a screen's, a
  static uint8_t  flash_id;                   /* 0 none */
  static uint16_t flash_t0;                   /* 16-bit ms */
  static uint8_t  confirm_page;               /* Reset counters: 0 the question, 1 done */
@@ -3055,7 +3088,7 @@ index c7827c59..29f55c0a 100644
  static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (32-bit: the backstop is 180 s) */
  /* P5b: the profiles as the rows show them. Each row read the store itself
   * at every scan, a crc or two a time: 1.8 ms a pass more on the top level
-@@ -461,7 +207,7 @@ static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (
+@@ -461,7 +210,7 @@ static uint32_t ft_last;                    /* P1b: the editor's last turn, ms (
   * under the row ISR. So it's read at most every 128 ms, and at once after a
   * click or a host's write; a key's load or a live change shows within the
   * 128 ms. pfs (P5d's eight slots): bits 0-7 the valid slots, 8-11 the
@@ -3064,7 +3097,7 @@ index c7827c59..29f55c0a 100644
   * (prof_write_failed() at the last tick, so its rise says so) and, bits
   * 2-7, the 128 ms tick of the last read. A row's first need after it's
   * stale reads it afresh, so nothing is read on pages without these rows. */
-@@ -512,7 +258,13 @@ static const uint8_t *rows_of(uint8_t node, uint8_t *n) {
+@@ -512,7 +261,13 @@ static const uint8_t *rows_of(uint8_t node, uint8_t *n) {
          case N_POWER: *n = sizeof power_rows; return power_rows;
          case N_CLOCK: *n = sizeof clock_rows; return clock_rows;
          case N_BATT:  *n = sizeof batt_rows;  return batt_rows;
@@ -3079,7 +3112,7 @@ index c7827c59..29f55c0a 100644
          case N_IND:   *n = sizeof ind_rows;   return ind_rows;
          case N_CONN:  *n = sizeof conn_rows;  return conn_rows;
          case N_PSLOT: *n = sizeof pslot_rows; return pslot_rows;   /* P5b; Profiles' own: row_count(), row_node() */
-@@ -521,57 +273,43 @@ static const uint8_t *rows_of(uint8_t node, uint8_t *n) {
+@@ -521,57 +276,43 @@ static const uint8_t *rows_of(uint8_t node, uint8_t *n) {
  }
  /* P1b's choices list their options from the effect table: a list's or a
   * choice's row count, and row i's node (an option's index in *val). An
@@ -3154,7 +3187,7 @@ index c7827c59..29f55c0a 100644
      if (node == N_PROFILES) {   /* P5d: row i the (i - 1)th saved slot, its slot in val; then Save new */
          if (!i) return N_BACK;
          uint8_t s = pfs_nth((uint8_t)(i - 1u));
-@@ -593,19 +331,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
+@@ -593,19 +334,11 @@ static uint8_t row_index(uint8_t list, uint8_t node) {
  static bool is_topic(uint8_t node) { return node == N_TOPIC0; }
  static bool is_list(uint8_t node) {
      return node == N_TOP || node == N_DIAG || node == N_HELP || node == N_LIGHT || node == N_IND || node == N_CONN ||
@@ -3177,7 +3210,7 @@ index c7827c59..29f55c0a 100644
  static bool is_ind_editor(uint8_t node) { return node == N_LOCKS || node == N_CHGL; }   /* P2a */
  static bool is_editor(uint8_t node) { return node == N_SCREEN || (node >= N_BRIGHT && node <= N_SPEED) || is_ind_editor(node); }
  static bool is_confirm(uint8_t node) {   /* the confirm geometry's pages */
-@@ -615,7 +345,7 @@ static bool is_confirm(uint8_t node) {   /* the confirm geometry's pages */
+@@ -615,7 +348,7 @@ static bool is_confirm(uint8_t node) {   /* the confirm geometry's pages */
  static bool is_prof_screen(uint8_t node) {   /* P5b: a host restore pops these */
      return node == N_PROFILES || is_pslot(node) || node == N_PSAVE || node == N_PDELETE || node == N_PRENAME;
  }
@@ -3186,7 +3219,7 @@ index c7827c59..29f55c0a 100644
  static uint8_t field_of(uint8_t node) {
      switch (node) {
          case N_EFFECT: return ME_MODE;
-@@ -627,7 +357,6 @@ static uint8_t field_of(uint8_t node) {
+@@ -627,7 +360,6 @@ static uint8_t field_of(uint8_t node) {
          case N_SCREEN: return ME_LCD;
          case N_LOCKS:  return ME_LOCKS;
          case N_CHGL:   return ME_CHG;
@@ -3194,7 +3227,7 @@ index c7827c59..29f55c0a 100644
          default:       return ME_NONE;
      }
  }
-@@ -638,252 +367,140 @@ static int8_t effect_index(uint8_t mode) {
+@@ -638,252 +370,140 @@ static int8_t effect_index(uint8_t mode) {
  }
  /* An option's value: the effect's mode, or Lights' enable. */
  static uint8_t option_value(uint8_t node, uint8_t val) { return node == N_EFFOPT ? env_effect_mode(val) : val; }
@@ -3563,7 +3596,7 @@ index c7827c59..29f55c0a 100644
  /* --- P5c: Rename's capture --------------------------------------------------- */
  
  /* rn: the capture's state in bits 0-1 (plans/SETTINGS-PROFILES-PLAN.md,
-@@ -892,8 +509,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
+@@ -892,8 +512,6 @@ static void about_line(uint8_t line, char *out, size_t sz) {
  enum { RN_OFF = 0, RN_WAIT = 1, RN_CAPTURE = 2, RN_DRAIN = 3, RN_STATE = 3, RN_ENTER = 4, RN_ESC = 8, RN_EDITED = 16 };
  static uint8_t rn;
  static void          rename_open(uint8_t slot, uint32_t now);   /* below, with the confirms */
@@ -3572,7 +3605,7 @@ index c7827c59..29f55c0a 100644
  static menu_result_t rename_commit(uint32_t now);
  
  /* A key's character: US QWERTY's, the board seeing keycodes, not the host's
-@@ -973,8 +588,7 @@ void menu_rename_task(bool showing, uint32_t now) {
+@@ -973,8 +591,7 @@ void menu_rename_task(bool showing, uint32_t now) {
  static uint16_t pfs_get(void) {
      if (pfs_flags & PFS_STALE) {
          uint8_t rec[PROF_REC], a = prof_active_rec(rec), v = prof_valid_mask();
@@ -3582,7 +3615,7 @@ index c7827c59..29f55c0a 100644
          pfs_flags &= (uint8_t)~PFS_STALE;
      }
      return pfs;
-@@ -985,7 +599,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
+@@ -985,7 +602,6 @@ static uint8_t pfs_active(void) {   /* 0-7, or 0xFF none */
      uint8_t a = (uint8_t)((pfs_get() >> 8) & 15u);
      return a < PROF_SLOTS ? a : 0xFFu;
  }
@@ -3590,7 +3623,7 @@ index c7827c59..29f55c0a 100644
  /* P5d's list: how many are saved; the kth saved slot (0xFF none); a slot's
   * place among the saved ones before it, so a saved slot's row is 1 + that. */
  static uint8_t pfs_saved(void) {
-@@ -1008,18 +621,18 @@ static uint8_t pfs_rank(uint8_t slot) {
+@@ -1008,18 +624,18 @@ static uint8_t pfs_rank(uint8_t slot) {
   * list shrinks when the host deletes (the dev hooks), under the list or
   * under a slot's page or confirm above it (codex, P5d's review: past the
   * end, nothing was selected and a click did nothing; with top left at 8, a
@@ -3615,7 +3648,7 @@ index c7827c59..29f55c0a 100644
  static void pv_show(uint8_t slot) {
      if (slot == pv) return;
      if (slot >= PROF_SLOTS) {
-@@ -1034,40 +647,180 @@ static void pv_show(uint8_t slot) {
+@@ -1034,40 +650,190 @@ static void pv_show(uint8_t slot) {
      pv = slot;
      pfs_flags |= PFS_STALE;
  }
@@ -3629,7 +3662,7 @@ index c7827c59..29f55c0a 100644
 +}
 +
 +/* --- What the panel shows ------------------------------------------------------
-+ * The owner's design (firmware/theme/aset/menu). Every slot is one rectangle
++ * The owner's design (firmware/theme/assets/menu). Every slot is one rectangle
 + * composed by the CPU from the fonts and icons in graphics/res/
 + * menu_theme_assets.h, a few pixel rows a pass (MB_PASS_BYTES).
 + *
@@ -3654,6 +3687,7 @@ index c7827c59..29f55c0a 100644
 +#define COL_DOT   RGB565(64u, 64u, 64u)
 +
 +enum { F_GEIST = 0, F_ROBOTO, F_BIG, F_ICON };   /* F_ICON: the icon in `icon` */
++/* A piece of text or an icon at a place, in one of the scene's colours. */
 +typedef struct { uint8_t font, x, y, icon, lut; const char *s; } run_t;
 +typedef struct {
 +    uint16_t bg, line, bar;      /* panel order; line: row 0's own colour, bar: the two columns at the left (0: none) */
@@ -3662,6 +3696,7 @@ index c7827c59..29f55c0a 100644
 +    run_t    r[4];
 +} scene_t;
 +
++/* A colour between background and foreground, for the soft edges of letters. */
 +static uint16_t mix565(uint16_t bg, uint16_t fg, uint8_t a) {   /* a: 0-15 */
 +    uint16_t out = 0;
 +    static const uint8_t shift[3] = {11, 5, 0}, mask[3] = {31, 63, 31};
@@ -3671,16 +3706,20 @@ index c7827c59..29f55c0a 100644
 +    }
 +    return out;
 +}
++/* A character's place in the fonts; '?' for one they don't have. */
 +static uint8_t glyph_of(char c) { return c >= ' ' && c <= '~' ? (uint8_t)(c - ' ') : (uint8_t)('?' - ' '); }
 +static uint8_t big_of(char c) {
 +    const char *p = c ? strchr(mf_big_chars, c) : NULL;
 +    return p ? (uint8_t)(p - mf_big_chars) : 0xFFu;
 +}
++/* How wide a text is, in pixels. */
 +static uint8_t text_w(uint8_t font, const char *s) {
 +    uint16_t w = 0;
 +    for (; *s; s++) w = (uint16_t)(w + (font == F_ROBOTO ? mf_roboto_w[glyph_of(*s)] : font == F_BIG ? MF_BIG_W : MF_GEIST_W));
 +    return w > 255u ? 255u : (uint8_t)w;
 +}
++/* Adds a text or an icon to a scene, and its colour if that is a new one
++ * (three at most). */
 +static void scene_run(scene_t *s, uint8_t font, uint8_t x, uint8_t y, uint16_t fg, const char *text, uint8_t icon) {
 +    if (s->n >= sizeof s->r / sizeof s->r[0]) return;
 +    uint8_t k = 0;
@@ -3708,6 +3747,8 @@ index c7827c59..29f55c0a 100644
 +        if (a && x >= 0 && x < (int16_t)w) px[x] = lut[a];
 +    }
 +}
++/* Works out one row of a scene's pixels. Nothing is kept in between: there is
++ * no RAM for a picture of the screen. */
 +static void scene_row(const void *v, uint16_t row, uint16_t *px, uint16_t w) {
 +    const scene_t *s  = v;
 +    const uint16_t y  = (uint16_t)(s->y0 + row), bg = y == 0u && s->line ? s->line : s->bg;
@@ -3766,12 +3807,14 @@ index c7827c59..29f55c0a 100644
 +
 +/* The page dots: the page showing a pill, 10 x 4, the others round, 5 px apart. */
 +static const rect_t R_DOTS = {16, 117, 96, 4};
++/* How many pages the list or text has, and which one shows. */
 +static uint8_t page_count(void) {
 +    uint8_t n = cur()->node, rows = is_page(n) ? page_lines(n) : row_count(n), per = is_page(n) ? PAGE_N : ROWS;
 +    return (uint8_t)((rows + per - 1u) / per);
 +}
 +static uint8_t page_at(void) { return (uint8_t)(cur()->top / (is_page(cur()->node) ? PAGE_N : ROWS)); }
 +typedef struct { uint8_t n, at, y0; } dots_t;   /* y0: the piece's first row */
++/* One row of pixels of the page dots. */
 +static void dots_row(const void *v, uint16_t row, uint16_t *px, uint16_t w) {
 +    const dots_t *d = v;
 +    row = (uint16_t)(row + d->y0);
@@ -3829,7 +3872,7 @@ index c7827c59..29f55c0a 100644
   * the signature, and the live value, read as it composes (not latched: a
   * value changing between pieces changes the signature, which restarts the
   * slot). */
-@@ -1101,7 +854,7 @@ static uint8_t live_value(uint8_t node) {
+@@ -1101,7 +867,7 @@ static uint8_t live_value(uint8_t node) {
      }
  }
  /* As the Fn readout writes them (param_overlay.c): percentages with its
@@ -3838,7 +3881,7 @@ index c7827c59..29f55c0a 100644
  static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
      switch (node) {
          case N_EFFECT: {
-@@ -1112,1383 +865,503 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
+@@ -1112,1383 +878,516 @@ static void fmt_value(uint8_t node, uint8_t v, char *b, size_t n) {
          }
          case N_HUE:    snprintf(b, n, "%u", (unsigned)((v * 360u) / 256u)); break;
          case N_LIGHTS: snprintf(b, n, "%s", v ? "On" : "Off"); break;
@@ -3861,6 +3904,8 @@ index c7827c59..29f55c0a 100644
      }
  }
 -
++/* What row r of the page shows now: which item, its value, and whether it is
++ * on or selected. */
  static row_t row_at(uint8_t r) {
 -    row_t    x = {RK_BLANK, 0, 15, false, false, 0};
 +    row_t    x = {N_NONE, 0, false, false};
@@ -4628,6 +4673,8 @@ index c7827c59..29f55c0a 100644
 +    return F_ROBOTO;
 +}
 +typedef struct { char label[20], value[20]; } rowtext_t;
++/* A row as a scene: icon and label at the left, its value, check or arrow at
++ * the right. */
 +static void row_scene(scene_t *s, const row_t *x, bool first, rowtext_t *b) {
 +    const bool     red = row_red(x->node), list22 = cur()->node == N_TOP || cur()->node == N_CONN || cur()->node == N_PROFILES || cur()->node == N_POWER;
 +    const uint16_t fg  = x->lit ? (red ? COL_RED : COL_LIT) : (red ? COL_RED_REST : COL_REST);
@@ -4714,6 +4761,9 @@ index c7827c59..29f55c0a 100644
 +/* A row goes out as its edges (the four rows above and below its text), then
 + * its middle; from one unselected row to another the edges are already right. */
 +#define ROW_EDGE 4u
++/* A list for the scheduler (menu_slots.h): a slot is painted when its
++ * signature, a number that stands for what it shows, changes. _chunks and
++ * _pieces say in how many parts, _paint paints one. */
  static uint16_t l_sig(uint8_t s) {
      if (s == S_TITLE) return title_id;
 -    if (s == S_SEP) return 1;
@@ -5026,6 +5076,7 @@ index c7827c59..29f55c0a 100644
 + * Its lines are 128 x 14, their text's box a pixel down. Each slot one chunk. */
 +#define LINE_H 14u
 +enum { K_LIST = 0, K_PAGE, K_CONFIRM, K_RANGE, K_HUE };
++/* Which of the five kinds of screen an item opens. */
 +static uint8_t kind_of(uint8_t node) {
 +    return is_page(node) ? K_PAGE : is_confirm(node) ? K_CONFIRM : is_editor(node) ? (is_hue_editor(node) ? K_HUE : K_RANGE) : K_LIST;
 +}
@@ -5353,6 +5404,7 @@ index c7827c59..29f55c0a 100644
 - * precomputed row copied, then the few pixels that differ set. */
 -typedef struct { uint8_t x0, edge; uint16_t grey, white; } bar_ctx_t;
 +typedef struct { uint8_t x0, edge; } bar_t;
++/* One row of pixels of a value's bar, with its round ends. */
  static void bar_row(const void *v, uint16_t row, uint16_t *px, uint16_t w) {
 -    const bar_ctx_t *c = v;
 -    const uint16_t   y = (uint16_t)(BAR_YT + row);
@@ -5364,6 +5416,20 @@ index c7827c59..29f55c0a 100644
 +        const uint8_t x = (uint8_t)(b->x0 + i), cx = x < 4u ? x : x + 4u >= BAR_W ? (uint8_t)(BAR_W - 1u - x) : 4u;
 +        const uint8_t a = x < b->edge ? (cx < 4u ? mf_bar_fill[cy * 4u + cx] : 15u) : cx < 4u ? mf_bar_ring[cy * 4u + cx] : cy ? 0u : 15u;
 +        px[i] = a == 15u ? MB_PANEL(COL_LIT) : a ? MB_PANEL(mix565(0, COL_LIT, a)) : 0u;
++    }
++}
++typedef struct { uint8_t x0, mx; uint16_t col[HUE_BW]; } hue_t;
++/* One row of pixels of the hue strip and its marker. */
++static void hue_row(const void *v, uint16_t row, uint16_t *px, uint16_t w) {
++    static const uint8_t mark[3][4] = {{8, 8, 8, 8}, {8, 11, 11, 8}, {0, 8, 8, 0}};   /* the design's, white of 15: its end, inwards */
++    const hue_t *h     = v;
++    const bool   strip = row >= BAR_Y - HUE_Y && row < BAR_Y - HUE_Y + BAR_HT;
++    const uint8_t from_end = (uint8_t)(row < HUE_HT / 2u ? row : HUE_HT - 1u - row);
++    for (uint16_t i = 0; i < w; i++) {
++        uint16_t      c = strip ? h->col[i] : 0u;
++        const int16_t d = (int16_t)(h->x0 + i - h->mx + 2);
++        if (d >= 0 && d < 4) c = mix565(c, COL_WHITE, mark[from_end < 2u ? from_end : 2u][d]);
++        px[i] = MB_PANEL(c);
      }
  }
 -typedef struct { uint8_t x0, mx; uint16_t white, tri; uint16_t col[ENV_BW]; } env_ctx_t;
@@ -5390,20 +5456,14 @@ index c7827c59..29f55c0a 100644
 -        if (st < 0) st = 0;
 -        if (st > w) st = w;
 -        return (uint16_t)(0x4000u | ((uint16_t)k << 5) | (uint16_t)st);
-+typedef struct { uint8_t x0, mx; uint16_t col[HUE_BW]; } hue_t;
-+static void hue_row(const void *v, uint16_t row, uint16_t *px, uint16_t w) {
-+    static const uint8_t mark[3][4] = {{8, 8, 8, 8}, {8, 11, 11, 8}, {0, 8, 8, 0}};   /* the design's, white of 15: its end, inwards */
-+    const hue_t *h     = v;
-+    const bool   strip = row >= BAR_Y - HUE_Y && row < BAR_Y - HUE_Y + BAR_HT;
-+    const uint8_t from_end = (uint8_t)(row < HUE_HT / 2u ? row : HUE_HT - 1u - row);
-+    for (uint16_t i = 0; i < w; i++) {
-+        uint16_t      c = strip ? h->col[i] : 0u;
-+        const int16_t d = (int16_t)(h->x0 + i - h->mx + 2);
-+        if (d >= 0 && d < 4) c = mix565(c, COL_WHITE, mark[from_end < 2u ? from_end : 2u][d]);
-+        px[i] = MB_PANEL(c);
-     }
+-    }
 -    int16_t rel = (int16_t)(marker_x() - k * ENV_BW);
 -    return (uint16_t)(0x8000u | ((uint16_t)k << 5) | (rel >= -2 && rel <= 9 ? (uint16_t)(rel + 3) : 0u));
++static uint16_t bar_sig(uint8_t k, uint8_t edge) {   /* where the edge falls in band k */
++    int16_t rel = (int16_t)(edge - k * BAR_BW);
++    if (rel < 0) rel = 0;
++    if (rel > (int16_t)BAR_BW) rel = BAR_BW;
++    return (uint16_t)(0x4000u | (uint16_t)rel);
  }
 -static ms_paint_t band_paint(uint8_t k) {
 -    if (!is_hue_editor(cur()->node)) {
@@ -5417,11 +5477,11 @@ index c7827c59..29f55c0a 100644
 -        if (x >= STRIP_X0 && x <= STRIP_X1) c.col[i] = MB_PANEL(hue565((uint8_t)(((x - STRIP_X0) * 256u + 60u) / 120u)));
 -    }
 -    return mb_rows(c.x0, ENV_Y0, ENV_BW, ENV_Y1 - ENV_Y0 + 1u, env_row, &c) ? MS_PAINT_DONE : MS_PAINT_FAILED;
-+static uint16_t bar_sig(uint8_t k, uint8_t edge) {   /* where the edge falls in band k */
-+    int16_t rel = (int16_t)(edge - k * BAR_BW);
-+    if (rel < 0) rel = 0;
-+    if (rel > (int16_t)BAR_BW) rel = BAR_BW;
-+    return (uint16_t)(0x4000u | (uint16_t)rel);
++/* Paints band k of a bar that is filled up to `edge`. */
++static ms_paint_t bar_paint(uint8_t k, uint8_t edge) {
++    bar_t    b = {(uint8_t)(k * BAR_BW), edge};
++    uint16_t w = k + 1u == BAR_N ? BAR_W - (BAR_N - 1u) * BAR_BW : BAR_BW;
++    return mb_rows((uint16_t)(BAR_X + b.x0), BAR_Y, w, BAR_HT, bar_row, &b) ? MS_PAINT_DONE : MS_PAINT_FAILED;
  }
 -
 -/* The value, centred in its 10 big cells. */
@@ -5432,18 +5492,13 @@ index c7827c59..29f55c0a 100644
 -    memset(out, ' ', VAL_CELLS);
 -    out[VAL_CELLS] = '\0';
 -    memcpy(out + at, b, n > VAL_CELLS ? VAL_CELLS : n);
-+static ms_paint_t bar_paint(uint8_t k, uint8_t edge) {
-+    bar_t    b = {(uint8_t)(k * BAR_BW), edge};
-+    uint16_t w = k + 1u == BAR_N ? BAR_W - (BAR_N - 1u) * BAR_BW : BAR_BW;
-+    return mb_rows((uint16_t)(BAR_X + b.x0), BAR_Y, w, BAR_HT, bar_row, &b) ? MS_PAINT_DONE : MS_PAINT_FAILED;
- }
--
--static uint16_t e_sig(uint8_t s) {
 +static uint16_t band_sig(uint8_t k) {   /* where the edge, or the marker, falls in it */
 +    if (e_bands() == BAR_N) return bar_sig(k, bar_edge());
 +    int16_t rel = (int16_t)(marker_x() - k * HUE_BW + 2);
 +    return (uint16_t)(0x8000u | (rel > 0 && rel < (int16_t)HUE_BW + 5 ? (uint16_t)rel : 0u));
-+}
+ }
+-
+-static uint16_t e_sig(uint8_t s) {
 +static ms_paint_t band_paint(uint8_t k) {
 +    if (e_bands() == BAR_N) return bar_paint(k, bar_edge());
 +    hue_t h = {(uint8_t)(k * HUE_BW), marker_x(), {0}};
@@ -5509,6 +5564,7 @@ index c7827c59..29f55c0a 100644
 +    rect_t r = b_rect(s);
 +    return rect_pieces(r.w, r.h);
 +}
++/* Paints a piece of a page of text, a confirm or an editor. */
 +static __attribute__((noinline)) ms_paint_t body_paint(uint8_t s, uint8_t p) {
 +    const uint8_t node = cur()->node, kind = kind_of(node), i = (uint8_t)(s - S_BODY);
 +    scene_t sc = {0};
@@ -5585,6 +5641,7 @@ index c7827c59..29f55c0a 100644
 +#define U_LINES 2u
 +#define U_N     (U_VALUE + 1u + U_LINES)
 +static uint8_t up_pct, up_slot;
++/* How far the upload's bar is filled. */
 +static uint8_t  up_edge(void) { return (uint8_t)((up_pct * BAR_W + 50u) / 100u); }
 +static rect_t   u_rect(uint8_t s) {
 +    if (s == S_TITLE) return R_TITLE;
@@ -5652,7 +5709,7 @@ index c7827c59..29f55c0a 100644
  
  static void push(uint8_t node, uint8_t cursor) {
      if (depth >= sizeof stack / sizeof stack[0]) return;   /* four deep at most: P5b's confirms */
-@@ -2500,11 +1373,7 @@ static void flash(uint8_t id, uint32_t now) {
+@@ -2500,11 +1399,7 @@ static void flash(uint8_t id, uint32_t now) {
  }
  
  void menu_open(uint32_t now) {
@@ -5664,7 +5721,7 @@ index c7827c59..29f55c0a 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2517,15 +1386,11 @@ void menu_open(uint32_t now) {
+@@ -2517,15 +1412,11 @@ void menu_open(uint32_t now) {
      push(N_TOP, 0);
      title_id = T_TOP;
      retitle(now);
@@ -5681,7 +5738,7 @@ index c7827c59..29f55c0a 100644
      flash_id     = 0;
      confirm_page = 0;
      model_power  = env_power_mode();
-@@ -2539,52 +1404,22 @@ void menu_return_from_diag(uint32_t now) {
+@@ -2539,52 +1430,22 @@ void menu_return_from_diag(uint32_t now) {
      push(N_DIAG, DIAG_ROW_HEALTH);
      title_id = T_DIAG;
      retitle(now);
@@ -5740,7 +5797,7 @@ index c7827c59..29f55c0a 100644
  }
  
  static menu_result_t pop(uint32_t now) {
-@@ -2592,19 +1427,12 @@ static menu_result_t pop(uint32_t now) {
+@@ -2592,19 +1453,12 @@ static menu_result_t pop(uint32_t now) {
      uint8_t from = cur()->node;
      if (is_editor(from) || is_preview(from)) me_cancel();   /* never leave an edit open (a no-op once saved) */
      if (from == N_PROFILES) pv_show(PV_LIVE);                /* P5e: out of Profiles, the live settings */
@@ -5762,7 +5819,7 @@ index c7827c59..29f55c0a 100644
      return MENU_NONE;
  }
  
-@@ -2630,8 +1458,7 @@ static void open_editor(uint8_t node, uint32_t now) {
+@@ -2630,8 +1484,7 @@ static void open_editor(uint8_t node, uint32_t now) {
      me_open(field_of(node));
      ft_have = false;
      push(node, 0);
@@ -5772,7 +5829,7 @@ index c7827c59..29f55c0a 100644
  }
  
  /* A 0-255 value as its percentage (fmt_value's rounding), and the value
-@@ -2674,72 +1501,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
+@@ -2674,72 +1527,6 @@ static void edit_turn(int8_t turns, uint32_t now) {
      ms_retarget();
  }
  
@@ -5845,7 +5902,7 @@ index c7827c59..29f55c0a 100644
  
  static menu_result_t activate(uint32_t now) {
      frame_t *f = cur();
-@@ -2755,44 +1516,30 @@ static menu_result_t activate(uint32_t now) {
+@@ -2755,44 +1542,30 @@ static menu_result_t activate(uint32_t now) {
          flash(T_SAVED, now);
          return pop(now);
      }
@@ -5898,7 +5955,7 @@ index c7827c59..29f55c0a 100644
              return MENU_NONE;
          case N_SCREEN:
          case N_BRIGHT:
-@@ -2807,28 +1554,17 @@ static menu_result_t activate(uint32_t now) {
+@@ -2807,28 +1580,17 @@ static menu_result_t activate(uint32_t now) {
          case N_HELP:
          case N_LIGHT:
          case N_IND:
@@ -5931,7 +5988,7 @@ index c7827c59..29f55c0a 100644
              }
              return MENU_NONE;
          case N_BT0:
-@@ -2857,10 +1593,22 @@ static menu_result_t activate(uint32_t now) {
+@@ -2857,10 +1619,22 @@ static menu_result_t activate(uint32_t now) {
              (void)sync_model();
              f->cursor = (uint8_t)(1u + slot);
              push(N_PAIRING, slot);
@@ -5956,7 +6013,7 @@ index c7827c59..29f55c0a 100644
          case N_ABOUT:
              open_about(now);
              return MENU_NONE;
-@@ -2891,7 +1639,7 @@ static menu_result_t activate(uint32_t now) {
+@@ -2891,7 +1665,7 @@ static menu_result_t activate(uint32_t now) {
              pslot = val;
              pv_show(val);   /* P5e: at once, not after a rest: a click is deliberate */
              push(N_PSLOT, 1);
@@ -5965,7 +6022,7 @@ index c7827c59..29f55c0a 100644
              return MENU_NONE;
          }
          case N_PNEW: {   /* P5d: the live settings into the first free slot as Profile n, which becomes the active one */
-@@ -2943,23 +1691,34 @@ static menu_result_t activate(uint32_t now) {
+@@ -2943,23 +1717,34 @@ static menu_result_t activate(uint32_t now) {
          case N_PDELETE:   /* overwriting and deleting ask first (Decided 5) */
              if (node == N_PSAVE) pv_show(PV_LIVE);   /* P5e: Save's confirm shows what it would save */
              push(node, pslot);
@@ -6004,7 +6061,7 @@ index c7827c59..29f55c0a 100644
              }
              return MENU_NONE;
      }
-@@ -2992,15 +1751,12 @@ static menu_result_t pconfirm_click(uint32_t now) {
+@@ -2992,15 +1777,12 @@ static menu_result_t pconfirm_click(uint32_t now) {
      if (st != PROF_OK) return pop(now);
      pv_show(PV_LIVE);                /* P5e: its profile gone, the live settings */
      depth = (uint8_t)(depth - 2u);   /* the confirm and the slot's page */
@@ -6023,7 +6080,7 @@ index c7827c59..29f55c0a 100644
  static void rename_open(uint8_t slot, uint32_t now) {
      uint8_t rec[PROF_REC];
      memset(pg.name, 0, sizeof pg.name);
-@@ -3011,25 +1767,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
+@@ -3011,25 +1793,7 @@ static void rename_open(uint8_t slot, uint32_t now) {
       * on theirs). */
      rn = (rn & RN_STATE) == RN_DRAIN ? RN_DRAIN : RN_WAIT;
      push(N_PRENAME, slot);
@@ -6050,7 +6107,7 @@ index c7827c59..29f55c0a 100644
  }
  /* Enter or the knob's click: the name written, its trailing spaces dropped
   * (an empty name: "Profile n" again); back to the slot's page. */
-@@ -3061,11 +1799,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3061,11 +1825,9 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      if (!depth) return MENU_NONE;
      /* Before navigation reads it (codex, P1a's code review: a choice opened
       * on the previous pass's saved value, and a click committed it); and the
@@ -6063,7 +6120,7 @@ index c7827c59..29f55c0a 100644
      pfs_flags   |= PFS_STALE;   /* P5b: a click may write a slot; the store is read afresh */
      /* P5e: the knob moved: the rest previews again. And an external change
       * menu_tick() hasn't taken yet (input runs first in a pass) while pv
-@@ -3080,10 +1816,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3080,10 +1842,6 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      uint8_t g0   = ms_tgen();
      frame_t *f = cur();
      if (turns) {
@@ -6074,7 +6131,7 @@ index c7827c59..29f55c0a 100644
          if (is_editor(f->node))
              edit_turn(turns, now);
          else if (is_list(f->node) || is_choice(f->node)) {
-@@ -3092,19 +1824,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3092,19 +1850,15 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
              if (c < 0) c += n;
              f->cursor = (uint8_t)c;
              f->top    = (uint8_t)(f->cursor / ROWS * ROWS);   /* lists page by a screen */
@@ -6099,7 +6156,7 @@ index c7827c59..29f55c0a 100644
                  ms_retarget();
              }
          }
-@@ -3142,7 +1870,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3142,7 +1896,7 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
                      flash(T_PBUSY, now);
                      return MENU_NONE;
                  }
@@ -6108,7 +6165,7 @@ index c7827c59..29f55c0a 100644
                  pfs_flags |= PFS_STALE;
                  confirm_page = 1;
                  flash(T_DEFAULTS_DONE, now);
-@@ -3169,21 +1897,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
+@@ -3169,21 +1923,16 @@ menu_result_t menu_input(int8_t turns, mi_latch_t latch, uint32_t now) {
      return MENU_NONE;
  }
  
@@ -6133,7 +6190,7 @@ index c7827c59..29f55c0a 100644
      /* P1b: an external write is a new target (codex, round two); one that
       * cancelled the open edit also pops it, with "Cancelled". */
      uint8_t pend  = me_take_pending();
-@@ -3197,7 +1920,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3197,7 +1946,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
                   * ("cd", "da"), so it's invalidated too, first, whatever
                   * else came in the same pass (a refused Enter keeps the
                   * page: codex's verify). */
@@ -6142,7 +6199,7 @@ index c7827c59..29f55c0a 100644
                  moved = true;
              }
              if (k & RN_ENTER) (void)rename_commit(now);
-@@ -3221,6 +1944,8 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3221,6 +1970,8 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
          moved = false;
      } else if (pend)
          moved = true;
@@ -6151,7 +6208,7 @@ index c7827c59..29f55c0a 100644
      /* P5b: the host wrote the block (a restore, the dev hooks): the names
       * repaint, which the rows' signatures don't carry. Here, outside the
       * scheduler's scans, as the Clock's jump below. */
-@@ -3228,7 +1953,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3228,7 +1979,7 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
      if (host_changed) {
          ms_invalidate_all();
          pfs_flags |= PFS_STALE;
@@ -6160,7 +6217,7 @@ index c7827c59..29f55c0a 100644
          moved = true;
      }
      uint8_t tk = (uint8_t)((now >> 7) << 2) & PFS_TICKS;   /* the profiles' snapshot: every 128 ms */
-@@ -3263,52 +1988,16 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3263,52 +2014,16 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
          depth           = 1;
          stack[0].cursor = row_index(N_TOP, row);
          stack[0].top    = (uint8_t)(stack[0].cursor / ROWS * ROWS);
@@ -6215,7 +6272,7 @@ index c7827c59..29f55c0a 100644
      if (t != title_id) {
          title_id = t;
          moved    = true;
-@@ -3316,6 +2005,10 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
+@@ -3316,6 +2031,10 @@ void menu_tick(uint32_t now, uint32_t idle_ms) {
      if (moved) ms_retarget();
  }
  
@@ -6226,7 +6283,7 @@ index c7827c59..29f55c0a 100644
  void menu_bootloader_refused(uint32_t now) {
      if (!depth) return;
      flash(T_BOOT_BUSY, now);
-@@ -3323,6 +2016,15 @@ void menu_bootloader_refused(uint32_t now) {
+@@ -3323,6 +2042,15 @@ void menu_bootloader_refused(uint32_t now) {
      ms_retarget();
  }
  
@@ -6242,7 +6299,7 @@ index c7827c59..29f55c0a 100644
  uint8_t menu_screen_id(void) { return depth ? (uint8_t)(16u + cur()->node) : 0; }
  uint8_t menu_cursor(void) {
      if (!depth) return 0xFF;
-@@ -3344,3 +2046,4 @@ uint8_t menu_cursor(void) {
+@@ -3344,3 +2072,4 @@ uint8_t menu_cursor(void) {
   * that would close the moment it did (codex). A close leaves pairing
   * running. */
  bool menu_long_wait(void) { return depth && (cur()->node == N_PAIRING || cur()->node == N_PRENAME); }   /* P5c: Rename too */
@@ -7121,10 +7178,10 @@ index 300d092a..2907a4e7 100644
  }
 diff --git a/keyboards/a_jazz/ak820pro/rgb_options.c b/keyboards/a_jazz/ak820pro/rgb_options.c
 new file mode 100644
-index 00000000..59ea8a26
+index 00000000..0d37654f
 --- /dev/null
 +++ b/keyboards/a_jazz/ak820pro/rgb_options.c
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,147 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/* The owner's choices for single effects: see rgb_options.h. */
 +#include "rgb_options.h"
@@ -7182,6 +7239,8 @@ index 00000000..59ea8a26
 +
 +void rgb_options_reload(void) { looked = false; }
 +
++/* A correct checksum isn't enough: the contents must make sense to this
++ * firmware too. */
 +static bool good(void) {
 +    if (stored.count != LIGHT_OPTIONS || stored.tabs != LIGHT_TABS || stored.tab >= LIGHT_TABS) return false;
 +    for (uint8_t i = 0; i < LIGHT_OPTIONS; i++) {
@@ -7191,6 +7250,8 @@ index 00000000..59ea8a26
 +    return true;
 +}
 +
++/* Reads the choices once after a start or a change, when the memory is free.
++ * No good ones: the defaults. */
 +void rgb_options_task(void) {
 +    if (looked || flash_host_writing() || lcd_blit_busy() || flash_busy()) return;
 +    looked = true;
@@ -7212,6 +7273,8 @@ index 00000000..59ea8a26
 +    return true;
 +}
 +
++/* The running effect's choices; NULL for an effect without any. Looked up
++ * again only when the effect changes, since effects ask for every light. */
 +static const light_option_t *option(void) {
 +    uint8_t mode = rgb_matrix_get_mode();
 +    if (mode == for_mode) return now;

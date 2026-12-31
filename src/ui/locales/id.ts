@@ -1,6 +1,10 @@
-/** Teks utama. Bahasa lain wajib punya kunci dan {nilai} yang sama; `npm test` memeriksanya. */
+/**
+ * Indonesian, the first language. Its keys decide which texts exist: every other language needs the same keys and the
+ * same {values}, and `npm test` checks that. Keys start with the page or part they belong to; one that ends in A
+ * is the answer to the FAQ question of the same name.
+ */
 export const id = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: 'Menu utama',
   groupScreen: 'Layar',
   groupKeyboard: 'Keyboard',

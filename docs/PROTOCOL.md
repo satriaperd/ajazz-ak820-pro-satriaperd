@@ -1,82 +1,84 @@
-# Catatan protokol AK820 Pro
+# How the original firmware is controlled
 
-Unit yang diuji: USB `0C45:8009`, produk `AK820`, `bcdDevice` 1.14.
+What the web app sends to a keyboard that still has AJAZZ's own firmware. The code is `src/protocol/keyboard.ts`, `packets.ts`, `tables.ts` and `macros.ts`.
 
-## Interface
+Unit tested: USB `0C45:8009`, product `AK820`, `bcdDevice` 1.14.
 
-| Usage page | Report | Fungsi |
+## Interfaces
+
+| Usage page | Reports | Purpose |
 |---|---|---|
-| `0xFF13` | feature report 64 byte, ID 0 | perintah |
-| `0xFF68` | output 4096 byte, input 64 byte, ID 0 | data layar |
+| `0xFF13` | feature report of 64 bytes, ID 0 | commands |
+| `0xFF68` | output of 4096 bytes, input of 64 bytes, ID 0 | screen data |
 
-Keyboard dengan usage page `0xFF67` memakai protokol lain dan ditolak oleh aplikasi.
+Keyboards with usage page `0xFF67` speak another protocol, and the app refuses them.
 
-## Perintah
+## Commands
 
-Format: `04 <perintah> <sub>`, nilai little-endian di byte 8–9. Tunggu 35 ms sebelum mengirim, 50 ms sebelum membaca balasan. Diterima kalau byte 3 balasan bernilai `01`.
+Format: `04 <command> <sub>`, with a little-endian value in bytes 8–9. Wait 35 ms before sending and 50 ms before reading the answer. A command was accepted when byte 3 of the answer is `01`.
 
-| Perintah | Fungsi |
+| Command | Purpose |
 |---|---|
-| `04 18` | mulai |
-| `04 28` (nilai 1) | jam |
-| `04 72 01` (nilai = jumlah blok) | layar, slot 1 |
-| `04 13` (nilai 1) | lampu |
-| `04 23` (nilai 9) | warna per tombol |
-| `04 11` / `04 27` (nilai 9) | fungsi tombol: biasa / bersama Fn |
-| `04 19`, lalu `04 15` (nilai = jumlah paket) | macro |
-| `04 02` | simpan |
-| `04 F0` | penutup untuk lampu dan tabel tombol |
+| `04 18` | begin |
+| `04 28` (value 1) | clock |
+| `04 72 01` (value = number of blocks) | screen, slot 1 |
+| `04 13` (value 1) | lighting |
+| `04 23` (value 9) | a color per key |
+| `04 11` / `04 27` (value 9) | key functions: normal / together with Fn |
+| `04 19`, then `04 15` (value = number of packets) | macros |
+| `04 02` | save |
+| `04 F0` | end, for lighting and key tables |
 
-### Jam: `18`, `28`, data, `02`
+### Clock: `18`, `28`, data, `02`
 
-`00 01 5A <tahun-2000> <bulan> <tanggal> <jam> <menit> <detik> 00 <hari, Minggu=0>`, lalu `AA 55` di byte 62–63.
+`00 01 5A <year-2000> <month> <day> <hour> <minute> <second> 00 <weekday, Sunday=0>`, then `AA 55` in bytes 62–63.
 
-### Layar: `18`, `72`, blok 4096 byte, `02`
+### Screen: `18`, `72`, blocks of 4096 bytes, `02`
 
-Setiap blok menunggu balasan `01 5A`. Jangan kirim `04 F0`; proyek lain melaporkan gambar jadi rusak.
+Every block waits for the answer `01 5A`. Don't send `04 F0`: other projects report that it damages the picture.
 
-Isi: header 256 byte (`[0]` jumlah frame, maksimal 140; `[1+i]` durasi dalam satuan 2 ms; sisanya `FF`), lalu frame 128×128 RGB565 little-endian, diisi `FF` sampai kelipatan 4096.
+Contents: a header of 256 bytes (`[0]` number of frames, 140 at most; `[1+i]` duration in steps of 2 ms; the rest `FF`), then frames of 128×128 RGB565 little-endian, filled with `FF` up to a multiple of 4096.
 
-### Lampu: `18`, `13`, data, `02`, `F0`
+### Lighting: `18`, `13`, data, `02`, `F0`
 
-`[0]` efek (0 mati, 1–19 efek bawaan, `80` warna per tombol), `[1..3]` RGB, `[8]` pelangi, `[9]` kecerahan 0–5, `[10]` kecepatan 0–5, `[11]` arah (0 kiri, 1 bawah, 2 atas, 3 kanan), `AA 55` di byte 14–15.
+`[0]` effect (0 off, 1–19 built-in effects, `80` a color per key), `[1..3]` RGB, `[8]` rainbow, `[9]` brightness 0–5, `[10]` speed 0–5, `[11]` direction (0 left, 1 down, 2 up, 3 right), `AA 55` in bytes 14–15.
 
-Sumber berbeda pendapat soal efek 1 (statis): dua proyek memakainya langsung, dua lainnya mengirim efek 7 dengan kecepatan 0. Aplikasi ini memakai efek 1.
+Sources disagree about effect 1 (static): two projects use it directly, two others send effect 7 at speed 0. This app uses effect 1.
 
-### Tabel tombol: `18`, perintah, 576 byte, `02`, `F0`
+### Key tables: `18`, command, 576 bytes, `02`, `F0`
 
-144 slot × 4 byte, `AA 55` di dua byte terakhir. Nomor slot tiap tombol ada di `src/protocol/layout.ts`. Sembilan paket data dikirim tanpa membaca balasan.
+144 slots of 4 bytes, with `AA 55` in the last two bytes. Each key's slot number is in `src/protocol/layout.ts`. The nine data packets are sent without reading an answer.
 
-- Warna: `<slot> R G B`. Sebelumnya efek harus diubah ke `80`.
-- Fungsi: `00 00 00 00` bawaan, `02 <modifier> <usage> 00` tombol, `03 <lo> <hi> 00` media, `01 01 <1|2|4> 00` klik mouse, `01 03 <01|FF> 00` scroll, `06 <slot macro> <cara> <ulangan>` macro (cara: 0 sekali, 1 sebanyak ulangan, 2 sampai ditekan lagi, 3 selama ditahan), `05 03 00 00` mati.
+- Colors: `<slot> R G B`. The effect must be changed to `80` first.
+- Functions: `00 00 00 00` default, `02 <modifier> <usage> 00` a key, `03 <lo> <hi> 00` media, `01 01 <1|2|4> 00` mouse click, `01 03 <01|FF> 00` scroll, `06 <macro slot> <how> <repeats>` macro (how: 0 once, 1 as often as `repeats`, 2 until pressed again, 3 while held), `05 03 00 00` nothing.
 
-Setiap pengiriman mengganti satu lapisan penuh, dan isinya tidak bisa dibaca kembali. Di lapisan Fn, keyboard mengabaikan Esc, Backspace, Home, `\`, Win, dan Delete.
+Every transfer replaces a whole layer, and its contents can't be read back. In the Fn layer the keyboard ignores Esc, Backspace, Home, `\`, Win and Delete.
 
-Menurut proyek lain, balasan `04 02` memuat jumlah byte data di byte 4–5. Di unit ini nilainya 0 setelah sync jam, jadi 0 dianggap "tidak dilaporkan" dan aplikasi memberi tahu pengguna. Nilai lain yang tidak cocok dikirim ulang, maksimal 3 kali.
+According to other projects, the answer to `04 02` holds the number of data bytes in bytes 4–5. On this unit it is 0 after a clock sync, so 0 counts as "not reported", and the app tells the user. Any other value that doesn't match is sent again, 3 times at most.
 
-### Macro: `19`, `15`, data, `02`
+### Macros: `19`, `15`, data, `02`
 
-Tanpa `04 18` dan `04 F0`, dengan jeda 30 ms sebelum dan sesudah data. Satu blok berisi semua macro untuk kedua lapisan, jadi selalu diganti seluruhnya. Kirim macro sebelum tabel tombol. Proyek lain melaporkan kiriman pertama kadang hilang, jadi kiriman yang tidak dilaporkan diulang sekali.
+Without `04 18` and `04 F0`, and with a pause of 30 ms before and after the data. One block holds all macros of both layers, so it is always replaced as a whole. Send macros before the key tables. Other projects report that the first transfer sometimes gets lost, so a transfer that isn't reported is repeated once.
 
-- Byte 0–399: 100 slot × 4 byte, posisi macro (little-endian) atau `FF FF FF FF` kalau kosong.
-- Mulai byte 400, per macro: jumlah event (2 byte), 6 byte nol, lalu event 4 byte: `00 00 <usage> B0` tekan, `00 00 <usage> 30` lepas, `00 00 <1|2|4> 90` / `10` tombol mouse, `<ms lo> <ms hi> 00 50` jeda (minimal 10 ms).
-- Total maksimal 3584 byte, diakhiri `AA 55`.
+- Bytes 0–399: 100 slots of 4 bytes, the macro's position (little-endian), or `FF FF FF FF` when empty.
+- From byte 400, for each macro: the number of events (2 bytes), 6 zero bytes, then events of 4 bytes: `00 00 <usage> B0` press, `00 00 <usage> 30` release, `00 00 <1|2|4> 90` / `10` mouse button, `<ms lo> <ms hi> 00 50` wait (10 ms at least).
+- 3584 bytes in total at most, ending in `AA 55`.
 
-### Tema jam
+### Clock themes
 
-Tidak ada perintah yang diketahui di firmware bawaan untuk mengganti tampilan jam. Perintah jam hanya mengirim waktu, dan perintah layar hanya mengganti gambar. Firmware QMK buatan komunitas bisa, tetapi itu mengganti firmware.
+No command is known that changes how the original firmware draws its clock. The clock command only sends the time, and the screen command only replaces the picture. Community firmware based on QMK can do it, but that means replacing the firmware.
 
-## Status pengujian di unit ini
+## What has been tested on this unit
 
-- 2026-12-29: sync jam diterima di semua langkah (lewat node-hid).
-- 2026-12-29: LED dikirim dari aplikasi lewat WebHID dan berhasil (laporan pemilik).
-- Upload layar, fungsi tombol, dan macro: belum ada laporan pengujian di unit ini.
+- 2026-12-29: clock sync accepted at every step (through node-hid).
+- 2026-12-29: lighting sent from the app over WebHID, and it worked (reported by the owner).
+- Screen upload, key functions and macros: no test on this unit has been reported.
 
-## Sumber
+## Sources
 
-- [Spesifikasi TheJenos](https://gist.github.com/TheJenos/9d5116a1dd6896388b4fb6f5fbf66ce7)
+- [Specification by TheJenos](https://gist.github.com/TheJenos/9d5116a1dd6896388b4fb6f5fbf66ce7)
 - [gha-projects/ak820-mac](https://github.com/gha-projects/ak820-mac)
 - [Twyx22/ak820-center](https://github.com/Twyx22/ak820-center)
 - [wsclx/ak820pro-modder](https://github.com/wsclx/ak820pro-modder)
-- [usharik/ak820-studio](https://github.com/usharik/ak820-studio) (juga sumber letak tombol)
+- [usharik/ak820-studio](https://github.com/usharik/ak820-studio) (also the source of the key positions)
 - [Beattrey/ajazz-ak820-config](https://github.com/Beattrey/ajazz-ak820-config)

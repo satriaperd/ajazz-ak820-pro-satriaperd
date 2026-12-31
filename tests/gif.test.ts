@@ -1,3 +1,4 @@
+/** GIFs in the keyboard: the layout in its memory, and uploads that go wrong or are stopped. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { planFrames } from '../src/media/timeline.ts';

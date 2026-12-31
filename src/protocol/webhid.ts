@@ -1,9 +1,18 @@
+/**
+ * The only file that touches the browser's WebHID: finds the keyboard, opens it and moves reports.
+ *
+ * Stock firmware shows two HID interfaces (commands and screen pictures), QMK firmware one raw channel.
+ * keyboard.ts and jackrabbit.ts say what the bytes mean; they only know the Transport interfaces, so
+ * the tests can run them against a fake keyboard.
+ */
 import { type Bytes, BLOCK_SIZE, PACKET_SIZE } from './packets.ts';
 import { type RawTransport, RAW_REPORT_SIZE } from './jackrabbit.ts';
 import type { Transport } from './keyboard.ts';
 
+/** The USB numbers the AK820 Pro goes by. */
 const VENDOR_ID = 0x0c45;
 const PRODUCT_IDS = [0x8009, 0x800a];
+/** Usage pages tell a keyboard's HID interfaces apart. These two belong to the stock firmware. */
 const CONTROL_PAGE = 0xff13;
 const SCREEN_PAGE = 0xff68;
 /** Only present on the other firmware family, which speaks a different protocol. */
@@ -11,8 +20,10 @@ const OTHER_FAMILY_PAGE = 0xff67;
 /** QMK firmware, Jackrabbit included. The stock firmware doesn't have it. */
 const RAW_PAGE = 0xff60;
 
+/** Nothing picked, an interface missing, another keyboard family, or in use by another program. */
 export type ConnectProblem = 'not-chosen' | 'incomplete' | 'unsupported' | 'busy';
 
+/** A keyboard that couldn't be connected, with the reason for the page. */
 export class ConnectError extends Error {
   readonly problem: ConnectProblem;
   constructor(problem: ConnectProblem, cause?: unknown) {
@@ -22,10 +33,12 @@ export class ConnectError extends Error {
   }
 }
 
+/** Whether a HID device has an interface of this kind, and whether it is an AK820 Pro at all. */
 const hasPage = (device: HIDDevice, page: number) => device.collections.some((c) => c.usagePage === page);
 const isOurs = (device: HIDDevice) =>
   device.vendorId === VENDOR_ID && PRODUCT_IDS.includes(device.productId);
 
+/** Only Chrome, Edge and other Chromium browsers have WebHID. */
 export const isWebHidSupported = () => 'hid' in navigator;
 
 /** Shows the browser's device picker. Must be called from a click. */
@@ -97,14 +110,17 @@ abstract class Devices {
     return [vendorId, productId].map((n) => n.toString(16).padStart(4, '0').toUpperCase()).join(':');
   }
 
+  /** Whether this HID device is part of the keyboard, for noticing when it is unplugged. */
   uses(device: HIDDevice): boolean {
     return this.#devices.includes(device);
   }
 
+  /** Whether two connections are the same keyboard. */
   isSame(other: Devices): boolean {
     return other.uses(this.#devices[0]);
   }
 
+  /** Opens every interface. Fails with 'busy' when another program holds one. */
   async open(): Promise<this> {
     try {
       for (const device of this.#devices) if (!device.opened) await device.open();
@@ -168,6 +184,7 @@ export class RawHidTransport extends Devices implements RawTransport {
   }
 }
 
+/** A keyboard with either kind of firmware. */
 export type Connection = WebHidTransport | RawHidTransport;
 
 /** A keyboard with Ajazz's own firmware. */

@@ -1,3 +1,4 @@
+/** Lengths of time in words. */
 import type { TextKey, Values } from './i18n.ts';
 
 /** A rough length of time as people say it. */

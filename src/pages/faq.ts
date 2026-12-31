@@ -1,3 +1,4 @@
+/** The help page: the questions of ui/faq.ts in groups that open and close, with a search. */
 import type { App, PageView } from '../app.ts';
 import { $ } from '../ui/dom.ts';
 import type { TextKey } from '../ui/i18n.ts';
@@ -8,6 +9,7 @@ export function faqPage(app: App): PageView {
   const search = $<HTMLInputElement>('faq-search');
   let drawn = '';
 
+  /** Built once; render() only writes the texts. */
   const groups = FAQ.map(({ title, icon, items }) => {
     const box = document.createElement('section');
     box.className = 'panel info faq';
@@ -38,6 +40,7 @@ export function faqPage(app: App): PageView {
   });
   $('faq-list').append(...groups.map(({ box }) => box));
 
+  /** Hides what doesn't match the search, and groups with nothing left. */
   function filter() {
     const wanted = search.value.trim();
     let found = 0;

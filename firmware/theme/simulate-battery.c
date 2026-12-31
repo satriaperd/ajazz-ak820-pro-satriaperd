@@ -1,7 +1,6 @@
-/* Simulasi baterai di komputer: battery.c dan power.c yang asli, dengan papan tiruan.
- * Tiap "nyala" jalan di proses sendiri, jadi RAM hilang seperti di keyboard; yang tersisa cuma isi memori setelan.
- * Laju pengisian dan pemakaian di sini memakai perkiraan firmware sendiri (diacak sedikit), jadi ini tidak menguji
- * ketepatan laju itu. */
+/* A battery played on this computer: the firmware's real battery.c and power.c on a made-up board.
+ * Every start runs in a process of its own, so RAM is lost as in the keyboard; only the settings memory survives.
+ * Charging and use follow the firmware's own estimates, slightly varied, so this doesn't test how good those are. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,7 +18,7 @@
 enum { UNSET = 0, MARKER = 179, UNKNOWN = 0xFFFF };
 enum { C_NONE, C_UNKNOWN, C_FLAT, C_MODEL, C_LOST, C_FULL };
 
-/* Yang selamat saat nyala ulang: memori setelan dan isi baterai yang sebenarnya. */
+/* What survives a restart: the settings memory and the battery's true charge. */
 static struct { uint8_t saved_p1; int writes, fails, shown, state, checks; double soc, rate, drain; } *keep;
 struct fake_adc fake_adc;
 static uint32_t now_ms, last_recv, idle_ms;
@@ -77,9 +76,9 @@ void kb_eeconfig_set_batt_level(uint16_t pm) {
     if (p1 != keep->saved_p1) { keep->writes++; keep->saved_p1 = p1; }
 }
 
-#define CHECK(c, ...) do { keep->checks++; if (!(c) && ++keep->fails <= 25) { printf("  GAGAL baris %d (%u s, isi %.0f): ", __LINE__, now_ms / 1000, keep->soc); printf(__VA_ARGS__); puts(""); } } while (0)
+#define CHECK(c, ...) do { keep->checks++; if (!(c) && ++keep->fails <= 25) { printf("  FAILED line %d (%u s, charge %.0f): ", __LINE__, now_ms / 1000, keep->soc); printf(__VA_ARGS__); puts(""); } } while (0)
 
-/* Pembacaan modul: tegangan saat dipakai dibalik dari kurva firmware; saat diisi naik oleh arus pengisi. */
+/* What the radio chip reports: in use, the voltage of the firmware's own curve; while charging, raised by the charger. */
 static int lift = 110;
 static int reading(void) {
     int mv = 3300;
@@ -98,7 +97,7 @@ static void tick(void) {
             double per_h = was < BATT_L_KNEE_PM ? BATT_K_CC_PM_PER_H : 0;
             if (!per_h) for (int i = 0; i < (int)BATT_TAIL_N; i++) if (batt_tail_x16[i + 1] / 16.0 >= was) { per_h = (batt_tail_x16[i + 1] - batt_tail_x16[i]) / 16.0 * 60; break; }
             keep->soc += (per_h > 20 ? per_h : 20) * keep->rate / 3600;
-        } else if (!usb) keep->soc -= battery_power_uw() / 1000.0 / 3600 / 15579 * 1000 * keep->drain;   /* kapasitas: E_CAP_MWH di battery.c */
+        } else if (!usb) keep->soc -= battery_power_uw() / 1000.0 / 3600 / 15579 * 1000 * keep->drain;   /* capacity: E_CAP_MWH in battery.c */
         if (keep->soc < 0) keep->soc = 0;
         if (keep->soc > 1000) keep->soc = 1000;
     }
@@ -108,60 +107,60 @@ static void tick(void) {
 static void run(uint32_t s) { while (s--) for (int i = 0; i < 10; i++) tick(); }
 static int level(void) { return battery_level_permille(); }
 
-/* Satu nyala: anak proses mulai dari RAM bersih. */
+/* One start: a child process begins with clean RAM. */
 static uint32_t arg; static int arg2;
 static void boot(bool on_usb, void (*f)(void)) {
     fflush(stdout);
     pid_t p = fork();
     if (!p) { usb = on_usb; battery_init(); f(); fflush(stdout); _exit(0); }
     int st; waitpid(p, &st, 0);
-    if (st) { keep->fails++; printf("  GAGAL: proses berhenti (%d)\n", st); }
+    if (st) { keep->fails++; printf("  FAILED: the process stopped (%d)\n", st); }
 }
 static void set(double soc, int saved) { keep->soc = soc; keep->saved_p1 = (uint8_t)saved; keep->rate = keep->drain = 1; keep->writes = 0; }
 #define P1(pm) ((pm) / 5 + 1)
 
 static void use(void) { run(arg); keep->shown = level(); }
 static void use_down(void) { while (keep->soc > arg) run(10); run(10); keep->shown = level(); }
-/* Mengisi sampai penuh: angka tidak pernah turun, tidak 100 sebelum pengisi berhenti, tidak jauh di atas isi asli. */
+/* Charging to full: the number never drops, isn't 100 before the charger stops, and isn't far above the true charge. */
 static void charge_full(void) {
     int first = arg2, last = 0;
-    double off = first > keep->soc ? first - keep->soc : 0;   /* selisih yang sudah ada sebelum dipindah */
+    double off = first > keep->soc ? first - keep->soc : 0;   /* the error there already was before the switch moved */
     run(20);
-    CHECK(level() == first, "awal %d, seharusnya %d", level(), first);
+    CHECK(level() == first, "start %d, expected %d", level(), first);
     while (charger_on() && now_ms < 20u * 3600000u) {
         run(5);
         int l = level();
-        if (l == UNKNOWN) { CHECK(0, "angka hilang (status %u)", battery_chg_state()); return; }
-        CHECK(l >= last, "turun %d ke %d", last, l);
-        CHECK(l <= 990 || !charger_on(), "%d sebelum penuh", l);
-        CHECK(l <= keep->soc + off + 15, "%d di atas isi asli", l);
+        if (l == UNKNOWN) { CHECK(0, "number lost (state %u)", battery_chg_state()); return; }
+        CHECK(l >= last, "dropped from %d to %d", last, l);
+        CHECK(l <= 990 || !charger_on(), "%d before full", l);
+        CHECK(l <= keep->soc + off + 15, "%d is above the true charge", l);
         last = l;
     }
     run(120);
-    CHECK(level() == 1000 && battery_state() == BATTERY_STATE_FULL, "penuh: %d", level());
+    CHECK(level() == 1000 && battery_state() == BATTERY_STATE_FULL, "full: %d", level());
 }
 static void charge_some(void) { run(arg); keep->shown = level(); keep->state = battery_chg_state(); }
 static void charge_unknown(void) {
     run(300);
-    CHECK(level() == UNKNOWN && battery_chg_state() == C_UNKNOWN, "harusnya belum tahu, dapat %d status %u", level(), battery_chg_state());
+    CHECK(level() == UNKNOWN && battery_chg_state() == C_UNKNOWN, "should not know yet, got %d state %u", level(), battery_chg_state());
     keep->shown = level();
 }
-static void charge_flat(void) { run(120); CHECK(battery_chg_state() == C_FLAT && level() < 20, "kosong: %d status %u", level(), battery_chg_state()); }
+static void charge_flat(void) { run(120); CHECK(battery_chg_state() == C_FLAT && level() < 20, "flat: %d state %u", level(), battery_chg_state()); }
 static void short_plug(void) {
     run(40); usb = false; run(60);
     int real = battery_curve_pm(battery_pack_mv());
-    CHECK(abs(level() - real) <= 25, "colok sebentar: %d, dari tegangan %d", level(), real);
+    CHECK(abs(level() - real) <= 25, "plugged in briefly: %d, from the voltage %d", level(), real);
 }
-static void lose(void) {   /* pengisi menyala, isi sebenarnya tidak naik */
+static void lose(void) {   /* the charger is on, but the true charge doesn't rise */
     keep->rate = 0; run(7u * 3600u);
-    CHECK(battery_chg_state() == C_LOST && level() == UNKNOWN, "harusnya hilang: %d status %u", level(), battery_chg_state());
+    CHECK(battery_chg_state() == C_LOST && level() == UNKNOWN, "should be lost: %d state %u", level(), battery_chg_state());
 }
-static void trace(void) {   /* jejak pemakaian: harus sama persis dengan firmware lama */
+static void trace(void) {   /* a trace of use on battery: must equal the original firmware's exactly */
     unsigned h = 2166136261u;
     for (int i = 0; i < 9 * 360; i++) { run(10); h = (h ^ (unsigned)level()) * 16777619u; }
-    printf("jejak %08x %d\n", h, level());
+    printf("trace %08x %d\n", h, level());
 }
-static void done(const char *name) { static int seen_fails; printf("%s %s\n", keep->fails > seen_fails ? "GAGAL" : "ok   ", name); seen_fails = keep->fails; }
+static void done(const char *name) { static int seen_fails; printf("%s %s\n", keep->fails > seen_fails ? "FAILED" : "ok   ", name); seen_fails = keep->fails; }
 
 int main(void) {
     keep = mmap(NULL, sizeof *keep, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
@@ -171,51 +170,51 @@ int main(void) {
 
     set(1000, P1(1000)); arg = 450; boot(false, use_down);
     int before = keep->shown, w = keep->writes;
-    CHECK(abs(before - 450) < 100, "sebelum dipindah %d", before);
+    CHECK(abs(before - 450) < 100, "before the switch %d", before);
     arg2 = before / 25 * 25; boot(true, charge_full);
-    CHECK(w <= 45 && keep->writes - w <= 45, "tulis %d lalu %d", w, keep->writes - w);
-    CHECK(keep->saved_p1 == P1(1000), "simpanan akhir %d", keep->saved_p1);
-    printf("     dipakai sampai %d, pindah ke kabel mulai %d; tulis %d saat dipakai, %d saat diisi\n", before, arg2, w, keep->writes - w);
-    done("pakai, pindah ke kabel, isi sampai penuh");
+    CHECK(w <= 45 && keep->writes - w <= 45, "writes %d then %d", w, keep->writes - w);
+    CHECK(keep->saved_p1 == P1(1000), "stored at the end %d", keep->saved_p1);
+    printf("     used down to %d, on the cable from %d; %d writes in use, %d while charging\n", before, arg2, w, keep->writes - w);
+    done("use, switch to the cable, charge to full");
 
     for (int soc = 60; soc < 960; soc += 90) {
         set(soc, P1(soc / 25 * 25)); arg = 5400; boot(true, charge_some);
         int was = keep->shown;
-        CHECK(was != UNKNOWN && was >= soc / 25 * 25 && was <= keep->soc + 15, "tengah pengisian: %d", was);
+        CHECK(was != UNKNOWN && was >= soc / 25 * 25 && was <= keep->soc + 15, "halfway through charging: %d", was);
         arg2 = was / 25 * 25; boot(true, charge_full);
     }
-    done("nyala ulang di tengah pengisian");
+    done("restart halfway through charging");
 
     set(400, P1(400)); for (int i = 0; i < 30; i++) { arg = 90; boot(true, charge_some); }
     CHECK(keep->shown != UNKNOWN && keep->shown >= 400 && keep->shown <= keep->soc + 15, "30x: %d", keep->shown);
-    done("nyala ulang 30 kali berturut-turut");
+    done("30 restarts in a row");
 
-    set(500, MARKER); boot(true, charge_unknown); CHECK(keep->saved_p1 == MARKER, "penanda berubah %d", keep->saved_p1);
+    set(500, MARKER); boot(true, charge_unknown); CHECK(keep->saved_p1 == MARKER, "marker changed %d", keep->saved_p1);
     set(500, UNSET); boot(true, charge_unknown);
     set(500, 0xFF); boot(true, charge_unknown);
-    done("simpanan lama, kosong, atau rusak: tetap belum tahu");
-    set(30, P1(800)); boot(true, charge_unknown); CHECK(keep->saved_p1 == MARKER, "simpanan mustahil tersisa: %d", keep->saved_p1);
-    done("simpanan jauh di atas tegangan: ditolak");
-    set(0, P1(500)); lift = -200; boot(true, charge_flat); lift = 110; done("baterai kosong: mulai dari 0");
-    set(300, P1(450)); boot(true, short_plug); set(600, P1(200)); boot(true, short_plug); done("colok kurang dari semenit: dibaca dari tegangan");
-    set(150, P1(150)); boot(true, lose); CHECK(keep->saved_p1 == MARKER, "simpanan setelah hilang: %d", keep->saved_p1);
-    keep->rate = 1; boot(true, charge_unknown); done("perkiraan terbukti salah: simpanan dibuang");
+    done("old, empty or damaged store: stays unknown");
+    set(30, P1(800)); boot(true, charge_unknown); CHECK(keep->saved_p1 == MARKER, "impossible value left in the store: %d", keep->saved_p1);
+    done("store far above the voltage: refused");
+    set(0, P1(500)); lift = -200; boot(true, charge_flat); lift = 110; done("flat battery: starts from 0");
+    set(300, P1(450)); boot(true, short_plug); set(600, P1(200)); boot(true, short_plug); done("plugged in for less than a minute: read from the voltage");
+    set(150, P1(150)); boot(true, lose); CHECK(keep->saved_p1 == MARKER, "store after it was lost: %d", keep->saved_p1);
+    keep->rate = 1; boot(true, charge_unknown); done("estimate proven wrong: store thrown away");
 
     int in[] = {P1(1000), P1(975), P1(800), P1(300), MARKER, UNSET}, out[] = {1000, 975, 800, 890, 890, 950};
-    for (int i = 0; i < 6; i++) { set(1000, in[i]); arg = 25; boot(false, use); CHECK(abs(keep->shown - out[i]) <= 1, "nyala di baterai, simpanan %d: %d, seharusnya %d", in[i], keep->shown, out[i]); }
-    done("nyala di baterai penuh");
+    for (int i = 0; i < 6; i++) { set(1000, in[i]); arg = 25; boot(false, use); CHECK(abs(keep->shown - out[i]) <= 1, "start on battery, store %d: %d, expected %d", in[i], keep->shown, out[i]); }
+    done("start on a full battery");
 
     srand(7);
-    for (int i = 0; i < 60; i++) {   /* pemakaian acak: tidak pernah macet di "belum tahu" dan tidak melebihkan */
+    for (int i = 0; i < 60; i++) {   /* random use: never stuck on "unknown", and never too optimistic */
         set(1000, P1(1000)); keep->drain = 0.9 + rand() % 21 / 100.0; arg = 1200 + (uint32_t)rand() % 20000; boot(false, use);
         for (int j = 0; j < 4; j++) {
             int s = keep->shown; keep->rate = 0.85 + rand() % 31 / 100.0; arg = 100 + (uint32_t)rand() % 9000; double from = keep->soc; boot(true, charge_some);
-            CHECK(keep->shown != UNKNOWN, "acak %d.%d: hilang setelah %d (mulai %.0f, %u s, status %d)", i, j, s, from, arg, keep->state);
-            CHECK(keep->shown == UNKNOWN || keep->shown <= keep->soc + 100, "acak %d.%d: %d", i, j, keep->shown);
+            CHECK(keep->shown != UNKNOWN, "random %d.%d: lost after %d (from %.0f, %u s, state %d)", i, j, s, from, arg, keep->state);
+            CHECK(keep->shown == UNKNOWN || keep->shown <= keep->soc + 100, "random %d.%d: %d", i, j, keep->shown);
             arg = 100 + (uint32_t)rand() % 9000; boot(false, use);
         }
     }
-    done("60 pemakaian acak dengan nyala ulang");
-    printf("%d pemeriksaan, %d gagal\n", keep->checks, keep->fails);
+    done("60 random uses with restarts");
+    printf("%d checks, %d failed\n", keep->checks, keep->fails);
     return keep->fails ? 1 : 0;
 }

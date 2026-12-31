@@ -1,5 +1,7 @@
+/** Decides which frames of an animation are sent and how long each stays. */
 import { MAX_DELAY_MS, MIN_DELAY_MS } from '../protocol/packets.ts';
 
+/** One picture as the keyboard will show it. */
 export interface PlannedFrame {
   /** Index of the frame in the source file. */
   source: number;

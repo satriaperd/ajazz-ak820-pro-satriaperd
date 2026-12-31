@@ -1,8 +1,11 @@
+/** Turns an image file into pictures the size of the keyboard's screen, frame by frame for GIFs. */
 import { SCREEN_SIDE } from '../protocol/packets.ts';
 import { type Fit, placement } from './fit.ts';
 
+/** Not an image we take, too large, or damaged. */
 export type MediaProblem = 'type' | 'size' | 'unreadable';
 
+/** A file that can't be used, with the reason for the page. */
 export class MediaError extends Error {
   readonly problem: MediaProblem;
   constructor(problem: MediaProblem, cause?: unknown) {
@@ -12,12 +15,14 @@ export class MediaError extends Error {
   }
 }
 
+/** One frame of the file, with the time it is shown. */
 export interface DecodedFrame {
   /** 128×128 picture, already scaled and flattened on black. */
   image: ImageData;
   durationMs: number;
 }
 
+/** All frames of a file. */
 export interface Decoded {
   frames: DecodedFrame[];
   /** The file's own size, before scaling. */
@@ -25,6 +30,7 @@ export interface Decoded {
   height: number;
 }
 
+/** What may be chosen or dropped, and how large it may be. */
 export const ACCEPTED_TYPES = ['image/gif', 'image/png', 'image/jpeg', 'image/webp'];
 const MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** Guards memory on huge animations; about 64 KB is kept per frame. */

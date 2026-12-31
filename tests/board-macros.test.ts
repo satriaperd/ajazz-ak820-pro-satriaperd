@@ -1,3 +1,4 @@
+/** Macros in the keyboard's memory: how they are stored, recorded, sent and put in order. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
@@ -11,7 +12,7 @@ import { FakeJackrabbit } from './fake-jackrabbit.ts';
 
 const macro = (slot: number, actions: Action[], more: Partial<BoardMacro> = {}): BoardMacro => ({ slot, name: `Macro ${slot + 1}`, actions, play: 'once', times: 2, pace: 15, pause: 0, ...more });
 const SET = [
-  macro(0, [{ do: 'text', text: `${'panjang '.repeat(80)}selesai\n` }], { name: 'Balasan “cepat” ñ' }),
+  macro(0, [{ do: 'text', text: `${'lengthy '.repeat(80)}finished\n` }], { name: '“Quick” reply ñ' }),
   macro(3, [{ do: 'tap', mods: 0x0a, key: 0x21 }, { do: 'wait', ms: 60_000 }, { do: 'down', key: 0xe1 }, { do: 'up', key: 0xe1 }], { play: 'times', times: 255, pause: 1500, pace: 40 }),
   macro(15, [], { name: '', play: 'hold' }),
 ];

@@ -1,8 +1,8 @@
 // Saves a small test GIF in place 3 with the web app's own code, checks it, reports the speed, and removes it again.
-// It replaces whatever is in place 3. node cek-gif.mjs --write [frames] [--keep]
+// It replaces whatever is in place 3. node check-gif.mjs --write [frames] [--keep]
 import HID from 'node-hid';
 import { Jackrabbit } from '../../../src/protocol/jackrabbit.ts';
-if (!process.argv.includes('--write')) throw new Error('usage: node cek-gif.mjs --write [frames] [--keep]');
+if (!process.argv.includes('--write')) throw new Error('usage: node check-gif.mjs --write [frames] [--keep]');
 const frames = Math.min(81, Number(process.argv.find((a) => /^\d+$/.test(a)) ?? 5));
 const found = HID.devices(0x0c45, 0x8009).filter((d) => d.usagePage === 0xff60 && d.usage === 0x61);
 if (found.length !== 1) throw new Error(`Expected one keyboard with Jackrabbit, found ${found.length}`);

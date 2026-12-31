@@ -1,3 +1,4 @@
+/** The reasoning of the key test: which key a press belongs to, and presses only the keyboard saw. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Jackrabbit, KNOB, MATRIX } from '../src/protocol/jackrabbit.ts';

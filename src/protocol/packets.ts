@@ -4,9 +4,11 @@
  * See docs/PROTOCOL.md for where each value comes from.
  */
 
+/** Commands and tables go in reports of 64 bytes; pictures go in blocks of 4096. */
 export const PACKET_SIZE = 64;
 export const BLOCK_SIZE = 4096;
 
+/** The screen is 128×128 pixels of two bytes (RGB565). An animation starts with a header that holds the frame times. */
 export const SCREEN_SIDE = 128;
 export const FRAME_BYTES = SCREEN_SIDE * SCREEN_SIDE * 2;
 export const ANIMATION_HEADER_SIZE = 256;
@@ -15,13 +17,16 @@ export const ANIMATION_HEADER_SIZE = 256;
 export const MAX_FRAMES = 140;
 /** Range the official driver allows for one frame. */
 export const MIN_DELAY_MS = 30;
+/** The upper end of that range. */
 export const MAX_DELAY_MS = 500;
 
 /** The only screen slot this board is known to use. */
 export const SCREEN_SLOT = 1;
 
+/** The first byte of every command. */
 const PREFIX = 0x04;
 
+/** The commands of the stock firmware, by what they do. */
 export const Command = {
   save: 0x02,
   keysBase: 0x11,
@@ -40,6 +45,7 @@ export const Command = {
 
 export type CommandId = (typeof Command)[keyof typeof Command];
 
+/** Bytes with a buffer of their own, which is what WebHID accepts. */
 export type Bytes = Uint8Array<ArrayBuffer>;
 
 /** `04 <command> <sub>`, with a little-endian value at bytes 8 and 9. */
@@ -95,6 +101,7 @@ export function rgbaToRgb565(rgba: Uint8ClampedArray | Uint8Array): Bytes {
   return out;
 }
 
+/** One picture of an animation, in the screen's own format. */
 export interface ScreenFrame {
   /** RGB565 little-endian pixels, FRAME_BYTES long. */
   pixels: Uint8Array;

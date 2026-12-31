@@ -1,3 +1,9 @@
+/**
+ * The "Images & GIFs" page for our own firmware: three slots in the keyboard's screen memory.
+ *
+ * A chosen file is decoded and planned in the browser and waits for Save. The keyboard doesn't send pictures back,
+ * so a small first frame and the file's name are kept in the browser to show what is stored.
+ */
 import type { App, Draft, PageView, Progress } from '../app.ts';
 import { ACCEPTED_TYPES, type DecodedFrame, decodeImage, MAX_SOURCE_FRAMES, MediaError } from '../media/decode.ts';
 import type { Fit } from '../media/fit.ts';
@@ -16,11 +22,14 @@ import { forget, load } from '../ui/storage.ts';
 const FRAME_CHOICES = [30, 50, GIF_FRAMES] as const;
 /** Until this browser saved one: measured on a real keyboard, erasing and comparing included. */
 const SECONDS_PER_FRAME = 2;
+/** Where the measured upload speed is remembered, for the estimate next time. */
 const SPEED_KEY = 'gifSeconds';
 /** The keyboard can't send pictures back, so the browser remembers what each saved GIF looks like. */
 const LOOK_KEY = 'gif-';
 
+/** An image that waits for Save: the file, its own size, its frames, and which of them are sent. */
 interface Chosen { file: File; width: number; height: number; source: DecodedFrame[]; plan: PlannedFrame[] }
+/** One of the three places, with its card on the page. */
 interface Slot {
   stored: StoredGif | null;
   /** Not saved yet: something else, or null to empty the slot. */
@@ -34,8 +43,10 @@ interface Slot {
   playing: unknown;
 }
 
+/** A part of a slot's card, by the end of its class name. */
 const part = <T extends HTMLElement>(slot: Slot, name: string) => slot.el.querySelector<T>(`.gif-${name}`)!;
 
+/** Pixels as text and back, because the browser's storage only takes text. */
 function pack(pixels: Bytes): string {
   let text = '';
   for (const byte of pixels) text += String.fromCharCode(byte);
@@ -57,12 +68,14 @@ function unpack(text: string): ImageData | null {
   return image;
 }
 
+/** Builds the page. `take` is for files dropped anywhere on the window. */
 export function gifPage(app: App): { view: PageView; draft: Draft; take: (files: File[], target: EventTarget | null) => void } {
   let owner: Jackrabbit | null = null;
   /** Null until the keyboard answered; false when its firmware has no GIFs. */
   let supported: boolean | null = null;
   let visible = false;
 
+  /** The three slots, each with a card from the template in index.html. */
   const slots = Array.from({ length: GIF_SLOTS }, (_, index): Slot => {
     const el = $<HTMLTemplateElement>('gif-card').content.firstElementChild!.cloneNode(true) as HTMLElement;
     el.dataset.slot = String(index);
@@ -98,12 +111,15 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
   const numberOf = (slot: Slot) => slots.indexOf(slot) + 1;
   const nameOf = (slot: Slot) => app.t('gifSlot', { number: numberOf(slot) });
   const isEmpty = (slot: Slot) => slot.change === null || (slot.change === undefined && !slot.stored);
+  /** How long one picture takes to send, as measured last time. */
   const secondsPerFrame = () => {
     const known = Number(load(SPEED_KEY));
     return known > 0.1 && known < 30 ? known : SECONDS_PER_FRAME;
   };
 
+  /** What the browser remembers of a GIF in the keyboard. */
   interface Look { name: string; pixels: string }
+  /** The name and first frame of a stored GIF, if this browser sent it. */
   function lookOf({ id }: StoredGif): { name: string; image: ImageData | null } | null {
     try {
       const { name, pixels } = JSON.parse(load(LOOK_KEY + id) ?? '') as Look;
@@ -113,6 +129,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     }
   }
 
+  /** Asks the keyboard what its slots hold. */
   async function look() {
     const { board } = app;
     if (!board) return;
@@ -134,6 +151,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     app.render();
   }
 
+  /** Reads a file for a slot. `isNew` is false when the same file is only placed differently. */
   async function read(slot: Slot, file: File, isNew = true) {
     if (slot.reading || app.job) {
       app.notify('warn', 'warnBusyDrop');
@@ -158,6 +176,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     replan(slot);
   }
 
+  /** Works out again which frames are sent, after another choice of length. */
   function replan(slot: Slot) {
     if (slot.change) {
       const most = Number(checked(`gif-frames-${numberOf(slot) - 1}`)) || FRAME_CHOICES[0];
@@ -166,6 +185,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     app.render();
   }
 
+  /** Puts files into slots: the one they were dropped on first, then the empty ones. */
   function take(files: File[], target: EventTarget | null) {
     const on = target instanceof Element ? target.closest<HTMLElement>('[data-slot]') : null;
     const order = on ? [slots[Number(on.dataset.slot)]!] : [];
@@ -178,6 +198,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
 
   /* The small screens: they play exactly what will be sent. */
 
+  /** Plays a slot's image on its card, or shows the remembered first frame. */
   function play(slot: Slot) {
     const { change, stored } = slot;
     const wanted = !visible ? undefined : change ? change.plan : change === null ? null : stored?.id ?? null;
@@ -203,6 +224,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     if (change.plan.length) step();
   }
 
+  /** Length and number of frames in words. */
   function facts(slot: Slot): string {
     const { change, stored } = slot;
     if (change === null) return app.t('gifWillGo');
@@ -215,6 +237,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     });
   }
 
+  /** Draws one card. */
   function renderSlot(slot: Slot) {
     const { change, stored } = slot;
     const known = change === undefined && stored ? lookOf(stored) : null;
@@ -246,6 +269,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
 
   /* Saving */
 
+  /** Sends one slot, or empties it. */
   async function send(board: Jackrabbit, slot: Slot, tell: (progress: Progress) => void, stop: AbortSignal) {
     const { change } = slot;
     if (!change) {
@@ -276,6 +300,7 @@ export function gifPage(app: App): { view: PageView; draft: Draft; take: (files:
     forget(LOOK_KEY, slots.flatMap(({ stored }) => (stored ? [LOOK_KEY + stored.id] : [])));
   }
 
+  /** What waits for Save on this page. */
   const draft: Draft = {
     uploads: () => slots.some((slot) => slot.change && !slot.reading),
     waiting: () => slots.filter((slot) => slot.change !== undefined && !slot.reading).map(nameOf),

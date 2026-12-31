@@ -1,3 +1,4 @@
+/** Key codes of our own firmware: names, locked keys and the offered fixes. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { codeAt, Jackrabbit, KNOB, MATRIX, type Wiring } from '../src/protocol/jackrabbit.ts';

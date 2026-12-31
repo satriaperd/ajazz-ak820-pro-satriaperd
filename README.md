@@ -3,11 +3,11 @@
 
 <p align="center"><img src="public/icon.svg" alt="" width="72"></p>
 
-<h1 align="center">AK820 Setup</h1>
+<h1 align="center">Orange Leaf</h1>
 
 <p align="center">
   A friendly web app for the <b>AJAZZ AK820 Pro</b> keyboard, plus an optional custom firmware<br>
-  with a cleaner home screen and an on-screen menu.
+  with a cleaner home screen and an on-screen menu. It was called "AK820 Setup" before version 1.0.0.
 </p>
 
 <p align="center">
@@ -16,6 +16,7 @@
   <a href="#the-custom-firmware">Custom firmware</a> ·
   <a href="#install-the-firmware-step-by-step">Install it</a> ·
   <a href="#common-questions">Common questions</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
   <a href="#credits">Credits</a>
 </p>
 
@@ -106,7 +107,7 @@ This firmware is a modified version of **[Jackrabbit](https://github.com/jdlien/
 
 **What is different from Jackrabbit:**
 
-- A new home screen with a clock, an optional date, the connection, battery, Fn and Caps Lock
+- Its own boot picture, and a new home screen with a clock, an optional date, the connection, battery, Fn and Caps Lock
 - A redesigned settings menu, controlled with the knob
 - Up to three images or GIFs, one of them as the home screen in place of the clock (Fn + knob switches), with the upload's progress on the keyboard
 - 10 more lighting effects, 20 in total, close to the ones the original firmware had. Many can use RGB, one color or your own gradient of up to five colors, and the moving ones can run the other way. Two Colors lights a group of keys, such as WASD or keys of your choice, in a second color
@@ -181,7 +182,7 @@ Take about half an hour, and read all the steps once before you start. Text in a
 5. **Close the web app's tab** and any other keyboard software. If you use the [song sender](#show-the-song-that-is-playing-mac-only), turn it off for now:
 
    ```bash
-   launchctl bootout gui/$(id -u)/local.ak820.lagu
+   launchctl bootout gui/$(id -u)/local.ak820.song
    ```
 
 ### 3. Install the firmware
@@ -217,7 +218,7 @@ Leave the switch on **cable**, unplug the USB cable, wait **10 seconds**, and pl
 node firmware/tools/send-assets/send.mjs --theme --write
 ```
 
-It must end with `written and verified 0xe0c25f0e`. Then turn the keyboard fully off once more: unplug it, wait 10 seconds, plug it back in.
+It must end with `written and verified 0xd37dc312`. Then turn the keyboard fully off once more: unplug it, wait 10 seconds, plug it back in.
 
 ### 6. Set it up
 
@@ -225,9 +226,9 @@ It must end with `written and verified 0xe0c25f0e`. Then turn the keyboard fully
 2. On **Home screen**, click **Sync clock**.
 3. Open **Key test** and press every key once.
 4. If the screen is upside down or its colours look inverted, nothing is broken: your keyboard has the other kind of screen. Hold `Fn` and press the knob until **Configuration** opens, then go to **Diagnostics > Rotation**.
-5. If you turned the song sender off, turn it on again with `zsh firmware/tools/send-assets/otomatis.sh pasang`.
+5. If you turned the song sender off, turn it on again with `zsh firmware/tools/send-assets/autostart.sh install`.
 
-**Updating later** is the same: download the new file and repeat from step 2 with option B. Step 5 is only needed when the release page says so.
+**Updating later** is the same: download the new file and repeat from step 2 with option B. Step 5 is only needed when the [changelog](CHANGELOG.md) lists new screen assets.
 
 ### If something goes wrong
 
@@ -286,7 +287,7 @@ You get version 1.13, even if your keyboard came with a newer one. The original 
 
 ### Build it yourself instead
 
-The firmware is Jackrabbit's source plus the [patch](firmware/theme/jackrabbit-tema.patch) in this repository. These notes are in Indonesian for now, and building has only been done on a Mac with Apple Silicon:
+The firmware is Jackrabbit's source plus the [patch](firmware/theme/jackrabbit-theme.patch) in this repository. Building has only been done on a Mac with Apple Silicon:
 
 1. [Get the source, build it, and recover a keyboard](firmware/README.md)
 2. [What was changed and how it is installed](firmware/theme/README.md)
@@ -302,13 +303,13 @@ npm install --prefix firmware/tools/send-assets
 ```
 
 ```bash
-zsh firmware/tools/send-assets/otomatis.sh pasang
+zsh firmware/tools/send-assets/autostart.sh install
 ```
 
 To turn it off and remove it:
 
 ```bash
-zsh firmware/tools/send-assets/otomatis.sh lepas
+zsh firmware/tools/send-assets/autostart.sh remove
 ```
 
 It has been confirmed with YouTube Music in Safari. Other apps that appear in your Mac's **Now Playing** should work, but haven't been tried. Jackrabbit's own firmware shows shorter titles.
@@ -363,19 +364,22 @@ npm run build   # production build in dist/
 
 The web app is plain TypeScript and Vite, with no framework.
 
+**New to the code?** Start with the [code guide](docs/CODE-GUIDE.md): what each file does, and how a click ends up in the keyboard. Every file also begins with a comment about its purpose.
+
 | Folder | Contents |
 |---|---|
 | [`src/`](src) and [`tests/`](tests) | The web app and its tests |
 | [`firmware/theme/`](firmware/theme) | The firmware patch, artwork, and simulations that run on a computer |
 | [`firmware/build/`](firmware/build) | Build scripts |
 | [`firmware/tools/send-assets/`](firmware/tools/send-assets) | Song sender, screen asset sender, and settings backup |
-| [`docs/`](docs) | How the web app talks to the [original firmware](docs/PROTOCOL.md) and to [Jackrabbit](docs/JACKRABBIT.md) (in Indonesian) |
+| [`docs/`](docs) | The [code guide](docs/CODE-GUIDE.md), and how the web app talks to the [original firmware](docs/PROTOCOL.md) and to [Jackrabbit](docs/JACKRABBIT.md) |
+| [`CHANGELOG.md`](CHANGELOG.md) | What each version changed, how versions work, and which firmware build is which |
 
 To add a language, copy a file in [`src/ui/locales/`](src/ui/locales), translate it, and register it in [`src/ui/i18n.ts`](src/ui/i18n.ts).
 
 The translations were written with AI and haven't been checked by native speakers. If something sounds odd in your language, please [tell me](https://github.com/satriaperd/ajazz-ak820-pro-satriaperd/issues) or send a correction.
 
-Found a problem? [Open an issue](https://github.com/satriaperd/ajazz-ak820-pro-satriaperd/issues) and include your firmware, computer and browser.
+Found a problem? [Open an issue](https://github.com/satriaperd/ajazz-ak820-pro-satriaperd/issues) and include the app's version (under its name at the top left), your firmware, computer and browser.
 
 ## Credits
 

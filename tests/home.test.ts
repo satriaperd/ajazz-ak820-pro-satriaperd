@@ -1,3 +1,4 @@
+/** The preview of the home screen: every tile where the firmware puts it. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { clockMode, clockParts, degrees, percent } from '../src/ui/choices.ts';

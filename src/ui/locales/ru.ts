@@ -1,7 +1,8 @@
+/** Russian. The keys come from id.ts; hard technical words stay in English. */
 import type { Texts } from '../i18n.ts';
 
 export const ru: Texts = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: 'Главное меню',
   groupScreen: 'Экран',
   groupKeyboard: 'Клавиатура',

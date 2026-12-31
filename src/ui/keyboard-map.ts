@@ -1,3 +1,4 @@
+/** The drawn keyboard that several pages use: one button per key, for mouse, touch and arrow keys. */
 import { KNOB } from '../protocol/jackrabbit.ts';
 import { KEYS, type KeySpec } from '../protocol/layout.ts';
 
@@ -39,14 +40,17 @@ export class KeyboardMap {
     if (options.drag) this.#paintOnDrag(onPick);
   }
 
+  /** Whether the keys can be clicked. */
   set interactive(on: boolean) {
     this.#host.inert = !on;
   }
 
+  /** Calls `draw` for every key, so a page can set colours and labels. */
   each(draw: (key: KeySpec, button: HTMLButtonElement) => void) {
     for (const key of this.#keys) draw(key, this.#buttons.get(key.index)!);
   }
 
+  /** Lets the user draw over several keys in one stroke, for colouring keys. */
   #paintOnDrag(onPick: (key: KeySpec) => void) {
     let last: { x: number; y: number; key?: KeySpec } | null = null;
     const pickAt = (x: number, y: number) => {
@@ -75,10 +79,12 @@ export class KeyboardMap {
     for (const end of ['pointerup', 'pointercancel', 'blur']) addEventListener(end, () => (last = null));
   }
 
+  /** Only one key at a time can be reached with Tab; the arrow keys go on from there. */
   #rove(current: HTMLButtonElement) {
     for (const button of this.#buttons.values()) button.tabIndex = button === current ? 0 : -1;
   }
 
+  /** Moves to the nearest key in the direction of the arrow. */
   #move(event: KeyboardEvent) {
     const from = this.#keys.find((key) => this.#buttons.get(key.index) === document.activeElement);
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];

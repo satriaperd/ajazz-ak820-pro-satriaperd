@@ -1,14 +1,18 @@
+/** The "Specifications" window: what is known about the keyboard, read again every two seconds while it is open. */
 import { type Battery, type BoardInfo, type Jackrabbit } from '../protocol/jackrabbit.ts';
 import { KEYS } from '../protocol/layout.ts';
 import { chargeOf } from './charge.ts';
 import { $ } from './dom.ts';
 import type { TextKey, Values } from './i18n.ts';
 
+/** Shorthands for this file: the translation function, and a line of the table. */
 type Translate = (key: TextKey, values?: Values) => string;
 type Row = [label: TextKey, value: string];
 
+/** How often the values are read again. */
 const REFRESH_MS = 2000;
 
+/** The text for each power source and each reason of the last restart. */
 const SUPPLY = {
   unknown: 'supplyUnknown', battery: 'supplyBattery', charging: 'supplyCharging', full: 'supplyFull', usb: 'supplyUsb',
 } as const satisfies Record<Battery['supply'], TextKey>;
@@ -16,6 +20,7 @@ const RESET = {
   power: 'resetPower', external: 'resetExternal', brownout: 'resetBrownout', watchdog: 'resetWatchdog', software: 'resetSoftware', unknown: 'resetUnknown',
 } as const satisfies Record<BoardInfo['lastReset'], TextKey>;
 
+/** The battery in one line, such as "80%, charging". */
 export function batteryText(battery: Battery, t: Translate): string {
   const supply = t(SUPPLY[battery.supply]);
   const charge = chargeOf(battery);
@@ -25,12 +30,14 @@ export function batteryText(battery: Battery, t: Translate): string {
   return parts.join('. ');
 }
 
+/** A length of time by its two largest units. */
 export function duration(ms: number, t: Translate): string {
   const minutes = Math.floor(ms / 60000);
   const [days, hours] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24];
   return days ? t('spanDays', { days, hours }) : hours ? t('spanHours', { hours, minutes: minutes % 60 }) : t('spanMinutes', { minutes });
 }
 
+/** The keyboard the window is about. */
 export interface SpecSource {
   name: string;
   usbId: string;
@@ -59,6 +66,7 @@ export class SpecSheet {
     this.#dialog.addEventListener('click', (event) => event.target === this.#dialog && this.close());
   }
 
+  /** Shows the window and starts reading. */
   open() {
     this.#info = null;
     this.#complained = false;
@@ -77,6 +85,7 @@ export class SpecSheet {
     return this.#groups().map(([title, rows]) => [this.#t(title), ...rows.map(([label, value]) => `- ${this.#t(label)}: ${value}`)].join('\n')).join('\n\n');
   }
 
+  /** Reads the values once. The first failure is reported, later ones only try again. */
   async #read() {
     const board = this.#source()?.board;
     if (!board || this.#reading) return;
@@ -93,6 +102,7 @@ export class SpecSheet {
     if (this.#dialog.open) this.render();
   }
 
+  /** Writes the table, also after a change of language. */
   render() {
     if (!this.#source()) {
       if (this.#dialog.open) this.close();
@@ -121,6 +131,7 @@ export class SpecSheet {
     }));
   }
 
+  /** The table: groups of lines, each with a title and sometimes a note. */
   #groups(): [title: TextKey, rows: Row[], note?: TextKey][] {
     const source = this.#source();
     if (!source) return [];

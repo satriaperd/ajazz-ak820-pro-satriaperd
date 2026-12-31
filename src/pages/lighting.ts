@@ -1,3 +1,7 @@
+/**
+ * The lighting page for the stock firmware: an effect for the whole keyboard, or a colour for every key.
+ * pages/board.ts has the lighting page for our own firmware.
+ */
 import type { App, PageView } from '../app.ts';
 import { KEYS } from '../protocol/layout.ts';
 import { isRgb, LAST_EFFECT, type Lighting, MAX_LEVEL, OFF_MODE, type Rgb } from '../protocol/tables.ts';
@@ -8,12 +12,15 @@ import type { TextKey } from '../ui/i18n.ts';
 import { KeyboardMap, lightKey } from '../ui/keyboard-map.ts';
 import { load } from '../ui/storage.ts';
 
+/** The ready-made colours; the first is the start colour of an effect, the last that of the keys. */
 const SWATCHES: Rgb[] = [
   [255, 90, 0], [255, 0, 0], [255, 200, 0], [0, 255, 0], [0, 255, 200], [0, 80, 255], [160, 0, 255], [255, 0, 130], [255, 255, 255],
 ];
+/** The effect that is one steady colour, and how often the preview is drawn. */
 const STATIC_MODE = 1;
 const FRAME_MS = 45;
 
+/** Everything chosen on this page. The stock firmware can't be asked, so the browser remembers it. */
 interface Settings {
   tab: 'effect' | 'keys';
   light: Lighting;
@@ -22,6 +29,7 @@ interface Settings {
   colors: Record<string, Rgb>;
 }
 
+/** What a first visit starts with. */
 const initial = (): Settings => ({
   tab: 'effect',
   light: { mode: 11, color: SWATCHES[0]!, rainbow: true, brightness: 5, speed: 3, direction: 0 },
@@ -29,6 +37,7 @@ const initial = (): Settings => ({
   colors: Object.fromEntries(KEYS.map((key) => [key.index, SWATCHES[8]!])),
 });
 
+/** A whole number within limits, or the fallback. */
 const whole = (value: unknown, min: number, max: number, fallback: number) =>
   Number.isInteger(value) && (value as number) >= min && (value as number) <= max ? (value as number) : fallback;
 
@@ -59,10 +68,13 @@ function parse(text: string | null): Settings {
   }
 }
 
+/** Colours for the browser's colour picker, which speaks #rrggbb, and back. */
 const toHex = (color: Rgb) => `#${color.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 const fromHex = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as unknown as Rgb;
+/** Whether two colours are equal; null stands for "off". */
 const same = (a: Rgb | null, b: Rgb | null) => String(a) === String(b);
 
+/** Builds the page. */
 export function lightingPage(app: App): PageView {
   const settings = parse(load('lighting'));
   /** What the keyboard was last given, to tell whether anything is waiting to be sent. */
@@ -74,6 +86,7 @@ export function lightingPage(app: App): PageView {
 
   const button = $<HTMLButtonElement>('light-send');
   const board = $('light-board');
+  /** Clicking or drawing over keys colours them. */
   const map = new KeyboardMap($('light-keys'), (key) => {
     if (settings.tab !== 'keys' || app.job) return;
     if (paint) settings.colors[key.index] = paint;
@@ -81,9 +94,11 @@ export function lightingPage(app: App): PageView {
     changed();
   }, { drag: true });
 
+  /** What would be sent now, to compare with what was sent last. */
   const payload = () =>
     JSON.stringify(settings.tab === 'effect' ? settings.light : [settings.keyBrightness, settings.colors]);
 
+  /** Keeps the choice and draws the page again. */
   function changed() {
     app.remember('lighting', JSON.stringify(settings));
     render();
@@ -136,6 +151,7 @@ export function lightingPage(app: App): PageView {
       if (current) custom.value = toHex(current);
     };
   }
+  /** The palette for an effect's colour, and the one for colouring keys. */
   const showEffectColor = palette($('light-colors'), (color) => {
     settings.light = { ...settings.light, color: color!, rainbow: false };
     changed();
@@ -181,6 +197,7 @@ export function lightingPage(app: App): PageView {
     changed();
   });
 
+  /** Sends the lighting to the keyboard. */
   const send = () =>
     app.run('lighting', board, async (keyboard) => {
       const sending = payload();
@@ -200,6 +217,7 @@ export function lightingPage(app: App): PageView {
 
   /* Drawing */
 
+  /** Colours the drawn keyboard: a moment of the effect, or the chosen colours. */
   function drawBoard() {
     if (settings.tab === 'effect') {
       // A fixed moment stands in for the movement when less motion is wanted.
@@ -210,6 +228,7 @@ export function lightingPage(app: App): PageView {
     }
   }
 
+  /** Starts or stops the moving preview. */
   function animate() {
     clearInterval(timer);
     drawBoard();
@@ -217,6 +236,7 @@ export function lightingPage(app: App): PageView {
   }
   still.addEventListener('change', animate);
 
+  /** Draws the page. */
   function render() {
     const { tab, light } = settings;
     const effect = tab === 'effect';

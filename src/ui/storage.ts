@@ -1,3 +1,5 @@
+/** What the browser remembers between visits. */
+
 /** localStorage throws when the browser blocks site data; the app must still work. */
 export function load(key: string): string | null {
   try {

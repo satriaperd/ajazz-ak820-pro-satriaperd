@@ -1,8 +1,13 @@
+/**
+ * The contracts between main.ts and the pages. A page only gets an `App`, never the app's state itself,
+ * and hands back a `PageView` to be drawn and, if it holds changes back until Save, a `Draft`.
+ */
 import type { Jackrabbit } from './protocol/jackrabbit.ts';
 import type { Keyboard } from './protocol/keyboard.ts';
 import type { TextKey, Values } from './ui/i18n.ts';
 import type { Notice } from './ui/toast.ts';
 
+/** What the keyboard can be busy with. Only one job runs at a time. */
 export type Job = 'clock' | 'upload' | 'lighting' | 'keys' | 'board' | 'save';
 
 /** What a page needs from the rest of the app. */
@@ -54,6 +59,7 @@ export interface Draft {
   cancel(): void;
 }
 
+/** One page of the app. */
 export interface PageView {
   render(): void;
   /** Called when the page is shown or hidden. */

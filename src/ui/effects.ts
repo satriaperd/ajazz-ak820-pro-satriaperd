@@ -8,6 +8,7 @@ import type { Lighting } from '../protocol/tables.ts';
 /** Effects that travel one way, so a direction makes sense. */
 export const DIRECTED = new Set([10, 11, 16, 18, 19]);
 
+/** How bright a dark key is drawn, and three small helpers: the part after the point, a repeatable random number, a wave. */
 const UNLIT = 38;
 const fract = (n: number) => n - Math.floor(n);
 const noise = (seed: number) => fract(Math.sin(seed * 127.1) * 43758.5);
@@ -19,6 +20,7 @@ function pressAt(time: number, back: number) {
   return { key: KEYS[Math.floor(noise(number + 3) * KEYS.length)]!, age: time - number * 0.7 };
 }
 
+/** A full colour of the rainbow, for a hue from 0 to 1. */
 function hsv(hue: number): [number, number, number] {
   const part = (shift: number) => {
     const k = fract(hue + shift) * 6;
@@ -27,6 +29,7 @@ function hsv(hue: number): [number, number, number] {
   return [part(0), part(2 / 3), part(1 / 3)];
 }
 
+/** The colour of one key at one moment. */
 export function effectColor(light: Lighting, key: KeySpec, seconds: number): [number, number, number] {
   const time = seconds * (0.35 + light.speed * 0.22);
   const cx = key.x + key.w / 2 - LAYOUT_WIDTH / 2;

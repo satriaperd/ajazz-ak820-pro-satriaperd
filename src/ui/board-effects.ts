@@ -5,6 +5,7 @@
 import { DEFAULT_OPTIONS, type EffectOptions, GOES_ROUND, type LightOptions, type Stop } from '../protocol/light-options.ts';
 import { CIE, EASE, LED_X, LED_Y, LEVELS, MATRIX_AT, NOISE } from './board-effects-tables.ts';
 
+/** The settings an effect is drawn with. */
 export interface BoardLight {
   effect: number;
   hue: number;
@@ -15,21 +16,26 @@ export interface BoardLight {
   options?: LightOptions;
 }
 
+/** How many lights there are. */
 const COUNT = LED_X.length;
 /** The keyboard draws about this often. */
 export const FRAME = 16;
+/** How many key presses the firmware remembers at once. */
 const HITS = 8;
+/** The middle of the keyboard in QMK's light coordinates, and the size of the key matrix. */
 const [CENTER_X, CENTER_Y] = [112, 32];
 const [COLS, ROWS] = [15, 6];
 /** Light by place in the matrix; the matrix has places without a key. */
 const LED_AT = Array.from({ length: COLS * ROWS }, (_, at) => MATRIX_AT.indexOf(at));
 
+/** The firmware counts in 8 bits: wrap around, scale by n/256, and add or subtract without leaving 0–255. */
 const u8 = (n: number) => n & 0xff;
 const scale8 = (n: number, by: number) => (n * by) >> 8;
 const add = (a: number, b: number) => Math.min(255, a + b);
 const sub = (a: number, b: number) => Math.max(0, a - b);
 const root = (n: number) => Math.floor(Math.sqrt(n));
 
+/** FastLED's sin8: a sine from 0 to 255 for an angle of 0 to 255, by four straight lines per quarter. */
 const WAVE = [0, 49, 49, 41, 90, 27, 117, 10] as const;
 function sin8(theta: number): number {
   let offset = theta & 0x40 ? 255 - theta : theta;
@@ -42,6 +48,7 @@ function sin8(theta: number): number {
 /** Up and down again once while `time` goes round. */
 const breath = (time: number) => u8(Math.abs(sin8(time >> 1) - 128) * 2);
 
+/** FastLED's atan2_8: the direction of a point, 0 to 255 for a full turn. */
 function angle(dy: number, dx: number): number {
   if (dy === 0) return dx >= 0 ? 0 : 128;
   const up = Math.abs(dy);
@@ -49,6 +56,7 @@ function angle(dy: number, dx: number): number {
   return u8(dy < 0 ? -a : a);
 }
 
+/** Red, green and blue. */
 type Rgb = readonly [number, number, number];
 
 /** QMK's colour from hue, saturation and brightness: amounts of light. */
@@ -88,12 +96,14 @@ export const onScreen = (color: Rgb, brightness = 255): Rgb => {
 
 /** How fast the colours go round: each step of the speed setting is the same step for the eye. */
 const EXP = [65536, 68438, 71468, 74632, 77936, 81386, 84990, 88752, 92682, 96785, 101070, 105545, 110218, 115098, 120194, 125515, 131072] as const;
+/** The speed setting (0–255) as a factor on the slowest speed, in the firmware's fixed-point numbers. */
 function rate(slowest: number, speed: number): number {
   const e = (speed * 1512 * 257 + 32768) >>> 16;
   const [f, k] = [e & 0xff, (e & 0xff) >> 4];
   const v = (EXP[k]! + (((EXP[k + 1]! - EXP[k]!) * (f & 15)) >> 4)) * 2 ** (e >> 8);
   return Math.floor((slowest * v) / 65536) % 2 ** 32;
 }
+/** The slowest speeds of three groups of effects. */
 const CYCLE_ALL = 7158;
 const CYCLE_SWEEP = 35791;
 const JELLYBEAN = 8389;
@@ -103,14 +113,17 @@ const RAMP: readonly Rgb[] = [
   [168, 255, 0], [170, 255, 7], [173, 250, 18], [177, 245, 36], [181, 235, 60], [186, 215, 88], [192, 185, 118], [200, 150, 150], [200, 150, 150],
 ];
 
+/** A key press the effects still react to, and how many milliseconds ago it was. */
 interface Hit { led: number; tick: number }
 
+/** The lights of the whole keyboard. Call step() for every picture and press() for every key. */
 export class BoardLights {
   /** Red, green and blue of every light, before the brightness setting. */
   readonly rgb = new Uint8Array(COUNT * 3);
   #now = 0;
   #effect = -1;
   #saturation = -1;
+  /** What single effects remember from one picture to the next. */
   #hits: Hit[] = [];
   #seed: number;
   #rand = 1;
@@ -133,6 +146,7 @@ export class BoardLights {
   #driftX = 0;
   #driftY = 0;
 
+  /** A fixed `seed` always gives the same pictures, for the tests. */
   constructor(seed = Math.floor(Math.random() * 65536)) {
     this.#seed = seed;
   }
@@ -162,18 +176,22 @@ export class BoardLights {
     return this.rgb;
   }
 
+  /** Colours one light. */
   #set(led: number, [r, g, b]: Rgb) {
     this.rgb[led * 3] = r;
     this.rgb[led * 3 + 1] = g;
     this.rgb[led * 3 + 2] = b;
   }
+  /** Colours every light by the same rule. */
   #each(color: (led: number) => Rgb) {
     for (let led = 0; led < COUNT; led++) this.#set(led, color(led));
   }
+  /** FastLED's random8, which most effects use. */
   #random(): number {
     this.#seed = (this.#seed * 2053 + 13849) & 0xffff;
     return u8((this.#seed & 0xff) + (this.#seed >> 8));
   }
+  /** A random number below `limit`. */
   #randomUnder(limit: number) {
     return (this.#random() * limit) >> 8;
   }
@@ -193,6 +211,7 @@ export class BoardLights {
     return this.#phase >>> 24;
   }
 
+  /** Draws one picture. The numbers of the effects are the firmware's stable ids. */
   #draw({ effect, hue, saturation: s, speed, options }: BoardLight, init: boolean) {
     const own: EffectOptions | undefined = options?.of[effect];
     // The rainbow twins of these two were effects of their own before.
@@ -271,6 +290,7 @@ export class BoardLights {
     }
   }
 
+  /** Jellybean: every light has a colour of its own, and one after another gets a new one. */
   #jellybean(s: number, speed: number, init: boolean) {
     const paint = (led: number) => this.#set(led, light(this.#random(), (s >> 1) + this.#randomUnder(s - (s >> 1))));
     const drops = Number((BigInt(this.#now) * BigInt(rate(JELLYBEAN, speed))) >> 24n) & 0xff;
@@ -285,6 +305,7 @@ export class BoardLights {
     }
   }
 
+  /** Pixel flow: random colours that move along the lights one place at a time. */
   #pixelFlow(s: number, speed: number, init: boolean) {
     if (!init && this.#flowAt > this.#now) return;
     const next = (): Rgb => (this.#random() & 2 ? [0, 0, 0] : light(this.#random(), (s >> 1) + this.#randomUnder(s - (s >> 1))));
@@ -297,6 +318,7 @@ export class BoardLights {
     this.#flowAt = this.#now + Math.floor(3000 / ((add(speed, 16) * 16) >> 8));
   }
 
+  /** Heatmap: keys warm up when pressed, spread to their neighbours and cool down. */
   #heatmap(colors: EffectOptions['colors'], hue: number, paint: (h: number, v: number) => Rgb, init: boolean) {
     if (init) this.#field.fill(0);
     const cool = this.#now - this.#coolAt >= 25;
@@ -332,6 +354,7 @@ export class BoardLights {
     });
   }
 
+  /** Digital rain: drops that fall down the columns of the key matrix. */
   #digitalRain(speed: number, color: (col: number) => Rgb, init: boolean) {
     const [full, high] = [255, 191];
     const field = this.#field;
@@ -371,6 +394,7 @@ export class BoardLights {
     }
   }
 
+  /** Rain: moves the drops on and lets the old ones fade. */
   #rainStep(speed: number, init: boolean) {
     if (init) {
       this.#drops.fill(0);

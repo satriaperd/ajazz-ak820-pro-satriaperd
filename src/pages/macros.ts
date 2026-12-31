@@ -1,3 +1,7 @@
+/**
+ * The macro page for the stock firmware: record or type steps, and send them together with the key functions.
+ * pages/board-macros.ts is the same for our own firmware.
+ */
 import type { App, PageView } from '../app.ts';
 import { MAX_WAIT_MS, type MacroStep, MIN_WAIT_MS, releaseHeld, removeStep, tapSteps, textSteps } from '../protocol/macros.ts';
 import { setButton } from '../ui/button.ts';
@@ -9,11 +13,15 @@ import { icon } from '../ui/toast.ts';
 import { type Bindings, type Macro, MAX_NAME } from './bindings.ts';
 import { sendNote } from './keys.ts';
 
+/** Names of the mouse buttons, by their bit. */
 const MOUSE: Record<number, TextKey> = { 1: 'msLeft', 2: 'msRight', 4: 'msMiddle' };
 const CAPS_LOCK = 0x39;
+/** macOS reports Caps Lock differently, which matters while recording. */
 const isMac = navigator.platform.startsWith('Mac');
+/** A pause the keyboard can keep. */
 const clampWait = (ms: number) => Math.min(MAX_WAIT_MS, Math.max(MIN_WAIT_MS, Math.round(ms) || MIN_WAIT_MS));
 
+/** Builds the page. `latest` is the slot of the macro last open, for the key page. */
 export function macrosPage(app: App, bindings: Bindings): PageView & { latest(): number | null } {
   buildModifierBoxes($('macro-mods'));
   let current: Macro | null = bindings.macros[0] ?? null;
@@ -29,12 +37,14 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
   const send = $<HTMLButtonElement>('macros-send');
   name.maxLength = MAX_NAME;
 
+  /** Shows a macro in the editor. */
   function open(macro: Macro | null) {
     stopRecording();
     current = macro;
     app.render();
   }
 
+  /** Adds an empty macro with a name that isn't taken. */
   function create() {
     let number = bindings.macros.length + 1;
     while (bindings.macros.some((m) => m.name === app.t('macroNew', { number }))) number++;
@@ -50,6 +60,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
     name.select();
   }
 
+  /** Replaces the steps, unless they don't fit in the keyboard's memory. */
   function setSteps(steps: MacroStep[]): boolean {
     if (!current) return false;
     if (!bindings.setSteps(current, steps)) {
@@ -63,6 +74,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
     return true;
   }
 
+  /** Adds steps at the end. */
   function append(steps: MacroStep[]) {
     if (!current || !setSteps([...current.steps, ...steps])) return false;
     stepList.scrollTop = stepList.scrollHeight;
@@ -71,12 +83,14 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
 
   /* Recording */
 
+  /** Listens to the keyboard from now on. */
   function startRecording() {
     if (!current || app.job) return;
     recording = { steps: [], last: performance.now() };
     app.render();
   }
 
+  /** Ends the recording and adds what was typed to the macro. */
   function stopRecording() {
     if (!recording) return;
     const { steps } = recording;
@@ -89,6 +103,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
     app.render();
   }
 
+  /** Adds a press or release, with the time since the last one. */
   function addRecorded(code: number, down: boolean) {
     if (!recording) return;
     if (!current || !bindings.fits(current, [...current.steps, ...releaseHeld([...recording.steps, { code, mouse: false, down, wait: MIN_WAIT_MS }])])) {
@@ -105,6 +120,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
     stepList.scrollTop = stepList.scrollHeight;
   }
 
+  /** Takes key presses while recording. */
   function onKey(event: KeyboardEvent) {
     if (!recording) return;
     // Everything typed belongs to the macro, not to the page.
@@ -201,6 +217,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
 
   /* Drawing */
 
+  /** The list of macros on the left. */
   function drawList() {
     list.replaceChildren(...bindings.macros.map((macro) => {
       const item = document.createElement('button');
@@ -219,6 +236,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
 
   let drawn: unknown;
   let drawnLanguage = '';
+  /** The list of steps, with those being recorded at the end. */
   function drawSteps(language = drawnLanguage) {
     const saved = current?.steps ?? [];
     const steps = recording ? [...saved, ...recording.steps] : saved;
@@ -261,6 +279,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
     }));
   }
 
+  /** The button that sends keys and macros. */
   function renderSend() {
     send.disabled = app.job !== null || recording !== null || !bindings.waiting;
     if (app.job === 'keys') setButton(send, app.t('sendingKeys'), 'working');
@@ -270,6 +289,7 @@ export function macrosPage(app: App, bindings: Bindings): PageView & { latest():
   }
 
   let filled = '';
+  /** The menu of keys, built once per language. */
   function fillKeys() {
     const now = app.t('grpLetters') + app.t('msLeft');
     if (filled === now) return;

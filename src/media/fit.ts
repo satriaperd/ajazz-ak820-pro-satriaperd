@@ -1,3 +1,4 @@
+/** Places a picture of any shape on the square screen. */
 import { SCREEN_SIDE } from '../protocol/packets.ts';
 
 /** Fill cuts the edges off, fit leaves black bars, stretch changes the shape. */

@@ -4,10 +4,12 @@
  */
 import { FONTS, MONTH_WIDTHS } from './tiles.ts';
 
+/** The rows of tiles in tiles.png. */
 type Font = keyof typeof FONTS;
 /** Tile 0 of every font is blank. */
 export type Tile = [font: Font, tile: number, x: number, y: number];
 
+/** Everything the home screen shows. */
 export interface HomeScreen {
   now: Date;
   mac: boolean;
@@ -22,16 +24,20 @@ export interface HomeScreen {
   song: { title: string; time: string } | null;
 }
 
+/** Places of single tiles in their font: the icons, and the colon among the clock's digits. */
 const MODE_MAC = 1;
 const MODE_WINDOWS = 2;
 const WIRED = 3;
 const BATTERY = 12;
 const BATTERY_CHARGING = 17;
 const COLON = 11;
+/** A longer song title is cut off here, in pixels. */
 const TITLE_WIDTH = 112;
 
+/** The tile of a number's last digit. */
 const digit = (value: number) => (Math.floor(value) % 10) + 1;
 
+/** Every tile of the screen, in the order they are drawn. */
 export function homeTiles(s: HomeScreen): Tile[] {
   const tiles: Tile[] = [['icon', s.mac ? MODE_MAC : MODE_WINDOWS, 8, 8], ['icon', WIRED, 28, 8]];
 

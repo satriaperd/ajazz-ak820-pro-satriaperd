@@ -1,3 +1,4 @@
+/** Dragging rows of a list into another order, by mouse, touch or keyboard. */
 import { play } from './motion.ts';
 
 /** Where a row lands: the last row whose middle its leading edge has passed. Tops and heights are those before the drag. */
@@ -10,6 +11,7 @@ export function landing(rows: readonly { top: number; height: number }[], from: 
   return to;
 }
 
+/** Closer than this to the edge of the list it scrolls, at most this many pixels per frame. */
 const EDGE = 48;
 const FASTEST = 12;
 

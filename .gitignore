@@ -7,15 +7,15 @@ firmware/build/venv/
 firmware/build/out/
 .claude/
 
-# Dibuat ulang oleh skrip aset
-firmware/theme/pratinjau-*.png
+# Made again by the asset scripts
+firmware/theme/preview-*.png
 
-# Biner milik pihak lain: tetap di komputer, tidak dibagikan.
-# Sumber unduhan dan SHA-256 ada di firmware/README.md.
+# Binaries that belong to others: they stay on this computer and aren't shared.
+# firmware/README.md has their download addresses and SHA-256.
 firmware/stock/*.bin
 firmware/jackrabbit-0.7.0/ak820pro-via.bin
 firmware/jackrabbit-0.7.0/ak820pro-via-fpb.bin
 firmware/tools/sonixflasher-*/
 
-# Unduhan untuk memasang firmware (README.md)
+# Downloads for installing the firmware (README.md)
 /install/

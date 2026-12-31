@@ -1,3 +1,4 @@
+/** Estimates how full the battery is while it charges, and how long it still takes. */
 import type { Battery } from '../protocol/jackrabbit.ts';
 import { load, save } from './storage.ts';
 
@@ -18,6 +19,7 @@ const TOP = 100;
 
 /* The firmware's model (battery_tail.h), in percent and minutes: even at first, slowing down from the knee. */
 const PER_MINUTE = 13.3 / 60;
+/** Where the even part ends, and the curve of the slower part after it. */
 const KNEE = 53.3;
 const TAIL_MINUTES = 313;
 const TAIL_END = 130.18;
@@ -32,10 +34,12 @@ const MOST = 99;
 /** How long a charge from 0% takes to reach a level, and the other way round. */
 const minutesAt = (level: number) =>
   level < KNEE ? Math.max(level, 0) / PER_MINUTE : KNEE_MINUTES - TAIL_TAU * Math.log((TAIL_END - level) / (TAIL_END - KNEE));
+/** The level after this many minutes of charging from 0%. */
 const levelAt = (minutes: number) =>
   minutes < KNEE_MINUTES ? minutes * PER_MINUTE
   : Math.min(MOST, TAIL_END - (TAIL_END - KNEE) * Math.exp(-(minutes - KNEE_MINUTES) / TAIL_TAU));
 
+/** The level that belongs to a voltage reading, by drawing straight lines between the recorded points. */
 function levelFrom(reading: number): number {
   const next = Math.max(1, CLIMB.findIndex(([r]) => r >= reading));
   const [[r0, m0], [r1, m1]] = [CLIMB[next - 1]!, CLIMB[next]!];
@@ -44,6 +48,7 @@ function levelFrom(reading: number): number {
 /** Reached by the time the reading stops climbing. */
 const AT_TOP = levelFrom(TOP);
 
+/** What the page shows while charging. */
 export interface Charge {
   percent: number;
   /** The percentage is the least it can be, and the minutes are the most it can take. */
@@ -54,10 +59,13 @@ export interface Charge {
 
 /** The last estimate, so it can go on after the reading has reached its top. */
 interface Mark { bootAt: number; at: number; level: number; atLeast: boolean }
+/** Where the last estimate is kept; the tests use a variable instead of the browser's storage. */
 export interface MarkStore { load(): string | null; save(mark: string): unknown }
 
+/** Start times this close together are the same start of the keyboard. */
 const SAME_BOOT_MS = 60_000;
 
+/** Follows one charge from look to look. */
 export class ChargeWatch {
   readonly #store: MarkStore;
   constructor(store: MarkStore) {
@@ -88,6 +96,7 @@ export class ChargeWatch {
     return this.#charge(level, atLeast);
   }
 
+  /** The estimate for a level. */
   #charge(level: number, atLeast: boolean): Charge {
     return { percent: Math.floor(level), atLeast, minutes: Math.max(0, Math.round(TOTAL_MINUTES - minutesAt(level))) };
   }
@@ -105,5 +114,6 @@ export class ChargeWatch {
   }
 }
 
+/** The app's own watch, which survives closing the page. */
 const watch = new ChargeWatch({ load: () => load('charge'), save: (mark) => save('charge', mark) });
 export const chargeOf = (battery: Battery): Charge | null => watch.look(battery, Date.now());

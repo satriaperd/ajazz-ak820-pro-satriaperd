@@ -7,6 +7,7 @@ import { crc32 } from './screen-memory.ts';
 
 /** The one free sector between the macros and the GIFs. */
 export const OPTIONS_AT = 0x547000;
+/** How many colours a gradient can have. */
 export const MAX_STOPS = 5;
 export const MIN_STOPS = 2;
 
@@ -16,6 +17,7 @@ export type Coloring = (typeof COLORINGS)[number];
 /** Hue and saturation. */
 export type Stop = readonly [hue: number, saturation: number];
 
+/** What can be chosen for one effect. */
 export interface EffectOptions {
   colors: Coloring;
   /** Whether it moves the other way. */
@@ -25,6 +27,7 @@ export interface EffectOptions {
   /** Drift: how much light its dark parts keep. */
   level: number;
 }
+/** Everything in the record. */
 export interface LightOptions {
   /** "Two colours": the lights with the second one, which follow from the tab. */
   second: number[];
@@ -42,22 +45,28 @@ export const COLORS_OF: ReadonlyMap<number, readonly Coloring[]> = new Map<numbe
   [5, ['rainbow', 'gradient']], [6, ['rainbow', 'gradient']], [7, ['rainbow', 'gradient']], [8, ['rainbow', 'gradient']], [14, ['rainbow', 'gradient']],
   [10, COLORINGS], [17, COLORINGS], [20, COLORINGS], [13, ['rainbow', 'one']], [12, COLORINGS],
 ]);
+/** The effects that can move the other way. */
 export const REVERSIBLE: ReadonlySet<number> = new Set([5, 6, 7, 8, 14]);
 /** These come back to their first colour; in the others the last colour is the end. */
 export const GOES_ROUND = REVERSIBLE;
+/** Drift, the one effect with a choice for how dark it gets. */
 export const HAS_LEVEL = 12;
 
+/** The sizes of the stored record in bytes: a mark of one bit per light, an entry per effect, the head. */
 const IDS = [...COLORS_OF.keys()];
 const LIGHTS = 81;
 const MASK = 11;
 const ENTRY = 16;
 const HEAD = 8;
+/** How many sets of keys "Two colours" has; the last is the user's own. */
 export const TABS = 5;
 /** Where the tabs start; then their number, the one in use, the own keys, a zero, the colours. */
 const TAIL = MASK + 1 + IDS.length * ENTRY;
+/** Where the tabs' colours start, and how long everything between head and checksum is. */
 const PAIRS = TAIL + 2 + MASK + 1;
 export const BODY = PAIRS + TABS * 4;
 
+/** The gradient an effect starts with, and options with everything else left at its start. */
 const SUNSET: Stop[] = [[18, 255], [230, 255], [160, 255]];
 const plain = (colors: Coloring, stops = SUNSET, level = 0): EffectOptions => ({ colors, reverse: false, stops, level });
 /** What the firmware does until something else is saved. */
@@ -73,6 +82,7 @@ export const DEFAULT_OPTIONS: LightOptions = {
   },
 };
 
+/** Whether a number fits in one byte. */
 const isByte = (n: number) => Number.isInteger(n) && n >= 0 && n <= 255;
 
 /** The whole record: "AKL1", the length, the choices, a checksum. */
@@ -80,6 +90,7 @@ export function buildOptions({ second, tab, pairs, own, of }: LightOptions): Byt
   const out = new Uint8Array(HEAD + BODY + 4);
   out.set([0x41, 0x4b, 0x4c, 0x31, BODY]);
   const body = out.subarray(HEAD, HEAD + BODY);
+  /** Sets the bit of every light in a list. */
   const mark = (leds: readonly number[], at: number) => {
     for (const led of leds) {
       if (!Number.isInteger(led) || led < 0 || led >= LIGHTS) throw new RangeError(`light ${led}`);
@@ -119,6 +130,7 @@ export function readOptions(body: Uint8Array): LightOptions | null {
     };
   }
   const marked = (at: number) => Array.from({ length: LIGHTS }, (_, led) => led).filter((led) => (body[at + (led >> 3)]! >> (led & 7)) & 1);
+  /** Four bytes per tab: hue and saturation of its first colour, then of its second. */
   const pairs = Array.from({ length: TABS }, (_, i): [Stop, Stop] => {
     const [h1, s1, h2, s2] = body.subarray(PAIRS + i * 4, PAIRS + i * 4 + 4) as unknown as [number, number, number, number];
     return [[h1, s1], [h2, s2]];
@@ -126,6 +138,7 @@ export function readOptions(body: Uint8Array): LightOptions | null {
   return { second: marked(0), tab: body[TAIL + 1]!, pairs, own: marked(TAIL + 2), of };
 }
 
+/** Whether two sets would be stored as the same bytes. */
 export function sameOptions(a: LightOptions, b: LightOptions): boolean {
   const other = buildOptions(b);
   return buildOptions(a).every((byte, i) => byte === other[i]);

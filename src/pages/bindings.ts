@@ -10,11 +10,14 @@ import { isMacroStep, MACRO_MEMORY, type MacroStep, memoryUsed } from '../protoc
 import { canChange, isKeyAction, type KeyAction, type Layer, MAX_MACROS } from '../protocol/tables.ts';
 import { load } from '../ui/storage.ts';
 
+/** Both layers of the stock firmware, and how long a macro's name may be. */
 export const LAYERS: Layer[] = ['base', 'fn'];
 export const MAX_NAME = 24;
 
+/** The chosen actions, by layer and key index. */
 type Layers = Record<Layer, Map<number, KeyAction>>;
 
+/** A macro as the page edits it. */
 export interface Macro {
   /** Fixed for the life of the macro, so keys keep pointing at the right one. */
   readonly slot: number;
@@ -22,10 +25,13 @@ export interface Macro {
   steps: MacroStep[];
 }
 
+/** Actions are plain data, so their JSON is enough to compare them. */
 const text = (action: KeyAction | undefined) => JSON.stringify(action);
+/** A copy that can change without touching the original. */
 const copy = (layers: Layers): Layers => ({ base: new Map(layers.base), fn: new Map(layers.fn) });
 const NO_MACROS = '[]';
 
+/** Reads one layer from the browser's storage and drops everything invalid. */
 function parseLayer(raw: unknown, layer: Layer): Map<number, KeyAction> {
   if (typeof raw !== 'object' || raw === null) return new Map();
   return new Map(
@@ -35,6 +41,7 @@ function parseLayer(raw: unknown, layer: Layer): Map<number, KeyAction> {
   );
 }
 
+/** The same for the macros. */
 function parseMacros(raw: unknown): Macro[] {
   const macros: Macro[] = [];
   for (const item of Array.isArray(raw) ? raw : []) {
@@ -46,6 +53,7 @@ function parseMacros(raw: unknown): Macro[] {
   return macros;
 }
 
+/** Parsed JSON from the browser's storage, or null. */
 function read(key: string): any {
   try {
     return JSON.parse(load(key) ?? 'null');
@@ -54,6 +62,10 @@ function read(key: string): any {
   }
 }
 
+/**
+ * Key functions and macros of the stock firmware, which can't be read back from the keyboard. So this remembers
+ * in the browser what was chosen (`draft`) and what was last sent, and works out what still has to go.
+ */
 export class Bindings {
   readonly #app: App;
   draft: Layers;
@@ -79,6 +91,7 @@ export class Bindings {
     this.#dropMissingMacros();
   }
 
+  /** The macro in this slot, if there is one. */
   macro(slot: number) {
     return this.macros.find((m) => m.slot === slot);
   }
@@ -93,10 +106,12 @@ export class Bindings {
     );
   }
 
+  /** Whether a key was changed since the last time it was sent. */
   differs(layer: Layer, index: number) {
     return text(this.draft[layer].get(index)) !== text(this.#sent[layer].get(index));
   }
 
+  /** How many keys wait to be sent, on both layers. */
   get changedKeys() {
     return LAYERS.reduce((sum, layer) => sum + KEYS.filter((key) => this.differs(layer, key.index)).length, 0);
   }
@@ -106,16 +121,19 @@ export class Bindings {
   get keysWaiting() { return this.#layersToSend().length > 0; }
   get waiting() { return this.keysWaiting || this.macrosChanged || this.#unsure.has('macros'); }
 
+  /** How full the keyboard's macro memory would be. */
   get memoryPercent() {
     return Math.ceil((memoryUsed(this.#stepsBySlot()) / MACRO_MEMORY) * 100);
   }
 
+  /** Gives a key another function; null puts its own back. */
   assign(layer: Layer, index: number, action: KeyAction | null) {
     if (action) this.draft[layer].set(index, action);
     else this.draft[layer].delete(index);
     this.save();
   }
 
+  /** Back to what was last sent. */
   undoKeys() {
     this.draft = copy(this.#sent);
     this.#force.clear();
@@ -123,6 +141,7 @@ export class Bindings {
     this.save();
   }
 
+  /** Every key back to its own function. Both layers are sent even if nothing seems different. */
   resetKeys() {
     this.draft = { base: new Map(), fn: new Map() };
     this.#force = new Set(LAYERS);
@@ -171,6 +190,7 @@ export class Bindings {
     };
   }
 
+  /** Keeps everything in the browser. */
   save() {
     const plain = (layers: Layers) => ({ base: Object.fromEntries(layers.base), fn: Object.fromEntries(layers.fn) });
     this.#app.remember('keys', JSON.stringify({ draft: plain(this.draft), sent: plain(this.#sent), unsure: [...this.#unsure] }));
@@ -186,6 +206,7 @@ export class Bindings {
     }, () => app.notify('bad', 'errKeys', undefined, { key: 'retry', run: () => void this.send(stage) }));
   }
 
+  /** Sends what changed. Resolves to whether the keyboard confirmed every checksum. */
   async #transfer(keyboard: Keyboard): Promise<boolean> {
     const layers = this.#layersToSend().map((layer) => [layer, new Map(this.draft[layer])] as const);
     let confirmed = true;
@@ -208,17 +229,20 @@ export class Bindings {
     return confirmed;
   }
 
+  /** Notes a part whose arrival is uncertain, so it is sent again next time. */
   #mark(part: Layer | 'macros', unsure: boolean) {
     if (unsure) this.#unsure.add(part);
     else this.#unsure.delete(part);
     this.save();
   }
 
+  /** The layers that changed, must be reset, or may not have arrived. */
   #layersToSend() {
     return LAYERS.filter((layer) =>
       this.#force.has(layer) || this.#unsure.has(layer) || KEYS.some((key) => this.differs(layer, key.index)));
   }
 
+  /** The macros in the form the protocol wants. */
   #stepsBySlot(): Map<number, MacroStep[]> {
     return new Map(this.macros.map((m) => [m.slot, m.steps]));
   }
@@ -228,6 +252,7 @@ export class Bindings {
     return JSON.stringify(this.macros.filter((m) => m.steps.length).map((m) => [m.slot, m.steps]).sort((a, b) => Number(a[0]) - Number(b[0])));
   }
 
+  /** Takes macros that no longer exist off their keys. */
   #dropMissingMacros() {
     const dropped: { layer: Layer; index: number; action: KeyAction & { type: 'macro' } }[] = [];
     for (const layer of LAYERS) {

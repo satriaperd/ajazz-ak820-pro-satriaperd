@@ -1,1 +1,1 @@
-{ "name": "ak820-send-assets", "private": true, "type": "module", "scripts": { "test": "node --test" }, "dependencies": { "node-hid": "^3.2.0" } }
+{ "name": "orange-leaf-send-assets", "private": true, "type": "module", "scripts": { "test": "node --test" }, "dependencies": { "node-hid": "^3.2.0" } }

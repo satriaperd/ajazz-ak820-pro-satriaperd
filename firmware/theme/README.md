@@ -1,110 +1,122 @@
-# Layar utama buatan pemilik
+# What Orange Leaf's firmware changes
 
-Turunan Jackrabbit 0.7.0 (`fpb`). **Terpasang di keyboard pemilik:** layar utama 29 Desember 2026, 23:02 WIB; menu baru 30 Desember 2026, sekitar 08:03; ingatan isi baterai 30 Desember 2026, siang; Show GIF 30 Desember 2026, sore; macro 31 Desember 2026.
+It is Jackrabbit 0.7.0 (the `fpb` variant) plus [one patch](jackrabbit-theme.patch). The design of the home screen, the menu and the boot picture is the owner's. Which build is which: [CHANGELOG.md](../../CHANGELOG.md#firmware-builds).
 
-| File | Isi |
+| File | Contents |
 |---|---|
-| `aset/` | Salinan ikon dan referensi dari pemilik |
-| `buat-aset.py` | Membuat `flash_assets-tema.bin` dan `theme_assets.h` dari ikon dan font |
-| `buat-web.py` | Membuat gambar untuk preview di web app dari `flash_assets-tema.bin`. Jalankan lagi setiap kali asetnya berubah |
-| `buat-menu.py` | Membuat `menu_theme_assets.h` (huruf dan ikon menu, 10 KB di flash) dari font dan `aset/menu/` |
-| `flash_assets-tema.bin` | 12 aset asli Jackrabbit tanpa perubahan, ditambah 8 aset tema (237.016 byte, CRC32 `0xe0c25f0e`) |
-| `jackrabbit-tema.patch` | Semua perubahan terhadap kode Jackrabbit (commit `ebabf5f4`) |
-| `simulasi-menu.c` | Menjalankan kode menu yang asli dengan layar tiruan: 54 contoh layar, 4 x 25.000 langkah acak |
-| `simulasi.c`, `tes_pengaturan.py`, `tes.sh` | Menjalankan kode firmware di komputer: gambar contoh, judul berjalan, penyimpanan pengaturan, 60.000 perubahan acak |
-| `tes_gif.mjs` | Pengirim GIF, macro, dan pilihan warna efek dari web app lawan perintah memori, pemutar, dan kenop dari kode firmware yang asli, dengan chip memori tiruan. Dijalankan juga oleh `tes.sh` |
-| `tes_led.mjs` | Efek lampu di web app lawan kode efek firmware yang asli, gambar demi gambar. Dijalankan juga oleh `tes.sh` |
-| `simulasi-baterai.c`, `tes-baterai.sh` | Menjalankan kode baterai yang asli dengan keyboard tiruan: dipakai, diisi, dan nyala ulang di tengahnya. Dijalankan juga oleh `tes.sh` |
-| `hasil-simulasi.png`, `hasil-menu.png` | Contoh layar utama dan menu |
+| `assets/` | The owner's icons, menu designs and boot picture (`boot_img.png`, 128×128) |
+| `make-assets.py` | Makes `flash_assets-theme.bin` and `theme_assets.h` from the icons, the boot picture and fonts |
+| `make-web.py` | Makes the pictures for the web app's preview from `flash_assets-theme.bin`. Run it again whenever the assets change |
+| `make-menu.py` | Makes `menu_theme_assets.h`, the menu's letters and icons (10 KB inside the firmware), from fonts and `assets/menu/` |
+| `flash_assets-theme.bin` | What the screen's memory holds: Jackrabbit's 12 assets with our boot picture in place of its own, plus 8 of ours (237,016 bytes, CRC32 `0xd37dc312`) |
+| `jackrabbit-theme.patch` | Every change to Jackrabbit's code (commit `ebabf5f4`) |
+| `test.sh` | Runs everything below on a computer, without a keyboard |
+| `simulate-home.c`, `test_settings.py` | The home screen: sample pictures, scrolling titles, stored settings, 60,000 random changes |
+| `simulate-menu.c` | The real menu code with a made-up screen: 54 sample screens, 4 × 25,000 random steps |
+| `simulate-battery.c`, `test-battery.sh` | The real battery code with a made-up keyboard: used, charged, and restarted in between |
+| `test_gif.mjs` | The web app's sender for GIFs, macros and choices per effect, against the firmware's real memory commands, player and knob, with a made-up memory chip |
+| `test_dongle.mjs` | The song sender against the firmware's real receiver for the dongle |
+| `test_led.mjs` | The web app's lighting effects against the firmware's real ones, picture by picture |
+| `result-home.png`, `result-menu.png` | Sample pictures of the home screen and the menu, made by `test.sh` |
 
-Rakit: `zsh firmware/build/rakit.sh`.
+Build it with `zsh firmware/build/make.sh`; what that needs is in [firmware/README.md](../README.md#building-it-on-a-mac).
 
-- **Terpasang sekarang (Dua warna dengan tab, checksum `0xf535`, kode rakitan `91735be9`):** `via-fpb-ebabf5f4-dirty-20261231-160242.bin`, SHA-256 `52199d77545cb2c9e6d7d1f74e1a35348ce7a44514126683e054dfbb18979328`. Sisa flash 11.704 byte, sisa RAM 696 byte. Aset layar tidak berubah.
-- **Sebelumnya (pilihan warna per efek, 20 efek, checksum `0xe211`, kode rakitan `76957d41`):** `via-fpb-ebabf5f4-dirty-20261231-151622.bin`, SHA-256 `f4f1902475864af34093346b2d20bd7d683ede0e98794efa3b5e70985159d029`. Sisa flash 11.452 byte, sisa RAM 728 byte. Aset layar tidak berubah.
-- **Sebelumnya (22 efek lampu, checksum `0xd33a`, kode rakitan `414613d7`):** `via-fpb-ebabf5f4-dirty-20261231-114750.bin`, SHA-256 `b6b7014eb6cc5bcb8e314d4fc81e73764e9895ffb54ea74c2fd55e34ca9abcb3`. Sisa flash 12.512 byte, sisa RAM 896 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
-- **Sebelumnya (macro, checksum `0x9517`):** `via-fpb-ebabf5f4-dirty-20261231-103716.bin`, SHA-256 `05da4f38b589cb49cf3c7117f64dea1ae03197acb9cfea6cbd50708897b2d6c3`. Sisa flash 20.704 byte, sisa RAM 1.344 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
-- **Sebelumnya (GIF sebagai layar utama dan layar upload, checksum `0xa94b`):** `via-fpb-ebabf5f4-dirty-20261230-144332.bin`, SHA-256 `80ceee19103db32f7f471ec8ccecde652abf652703e7b2e2e4580ef7364dd4b4`. Sisa flash 23.092 byte, sisa RAM 1.456 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
-- **Sebelumnya (Show GIF, checksum `0x9b9f`):** `via-fpb-ebabf5f4-dirty-20261230-134540.bin`, SHA-256 `4125802d95db865d3e0bcde3b36ffb7c4c1fab183a5d538474dd2712c3480fd5`. Sisa flash 25.404 byte, sisa RAM 1.472 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
-- **Versi sebelumnya (ingatan isi baterai, checksum `0x696b`):** `via-fpb-ebabf5f4-dirty-20261230-121306.bin`, SHA-256 `69feb3bf596250ec421579809cc19e22b173459e32bd925978c4bcd563e00a6d`. Sisa flash 27.608 byte, sisa RAM 1.496 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan nama file serta checksum di langkah 3 diganti dengan yang ini.
-- **Versi sebelumnya (tanpa menu baru, checksum `0x1927`):** `via-fpb-ebabf5f4-dirty-20261229-223822.bin`, SHA-256 `4ab94be4563398a26f6a0a957f1d11fee5a1857cf4033b2750d3843467baf3c2`.
-- **Versi sebelumnya (menu baru dan judul lewat dongle, checksum `0x7a9e`):** `via-fpb-ebabf5f4-dirty-20261230-082756.bin`, SHA-256 `0e93a20fe17126687b636586e7b801f4b2da52cb0520aeb77d049926a6bacf84`. Sisa flash 28.048 byte, sisa RAM 1.504 byte.
-- **Versi sebelumnya (menu baru, checksum `0x3d00`):** `via-fpb-ebabf5f4-dirty-20261230-072742.bin`, SHA-256 `c44259909c53605d39fe704979c69913cabab6b0a4947876be1e50c9876db996`. Sisa flash 28.076 byte, sisa RAM 1.504 byte. Aset layar tidak berubah, jadi langkah 1 di urutan pasang dilewati dan hanya firmware yang ditulis (ganti nama file di langkah 3).
+## Where to find it in the code
 
-## Cara kerja
+After applying the patch, everything is in `keyboards/a_jazz/ak820pro/` of the QMK source. Jackrabbit's own comments mention its plans (P1b, C6, "codex", dates); those are Jackrabbit's history, not this project's.
 
-- Layar dibagi menjadi kotak tetap. Setiap kali ada perubahan, hanya kotak yang berbeda yang digambar, satu per putaran, supaya pembacaan tombol tidak terganggu.
-- Kalau aset tema tidak ada, tampilan Jackrabbit yang lama dipakai. Halaman Fn+D tidak diubah.
-- Tidak tampil lagi di layar utama: lampu mode daya, sisa jam baterai, tulisan "Low"/"USB"/"No Batt", Scroll Lock.
-- Disetujui pemilik: persen kosong kalau isi baterai belum terbaca; jam bergeser 5 px ke tengah tanpa AM/PM; AM/PM di kanan jam besar; ikon terputus juga muncul kalau mode nirkabel tidak sedang mencoba tersambung.
+| File | What is ours |
+|---|---|
+| `graphics/theme.c` | The home screen. New |
+| `menu/menu.c` | The menu's rows, words and drawing. Its scheduler, editing and profiles are mostly Jackrabbit's |
+| `graphics/display.c` | Feeds the home screen, switches between clock, GIF and menu, shows an upload |
+| `graphics/lcd_bus.c` | Stores and plays GIFs |
+| `macro.c` | Macros. New |
+| `rgb_options.c` | The choices per lighting effect. New |
+| `rgb_effects.c`, `rgb_matrix_kb.inc`, `power.c`, `quantum/rgb_matrix/` | More effects, their order in the menu, and their colors |
+| `battery.c` | Remembers the battery level |
+| `hid_protocol.c` | The new commands for the web app, described in [docs/JACKRABBIT.md](../../docs/JACKRABBIT.md) |
+| `kb_eeconfig.c`, `menu/profiles.c` | Storing the date setting and the home screen |
+| `keymaps/via/keymap.c` | The default keys and knob |
+| `graphics/res/*.h` | Letters and icons, made by the `make-*.py` scripts. Don't edit by hand |
 
-## Ingatan isi baterai
+## The home screen
 
-Pindah dari nirkabel ke posisi kabel menyalakan ulang keyboard, dan Jackrabbit hanya menyimpan isi baterai di atas 90%. Perubahan di `battery.c`:
+- The screen is divided into fixed cells. After a change only the cells that differ are painted, one a pass, so reading the keys is never held up.
+- Without our assets in the screen's memory, Jackrabbit's own screen is used. The Fn+D page hasn't changed.
+- No longer on the home screen: the power mode light, the battery's hours left, the words "Low"/"USB"/"No Batt", and Scroll Lock.
+- The percentage is empty while the battery level is unknown. Without AM/PM the clock moves 5 px to the middle; beside the large clock, AM/PM is at the right. The "disconnected" icon also shows when a wireless mode isn't trying to connect.
 
-- Isi baterai disimpan tiap 2,5% (dibulatkan ke bawah), saat dipakai dan saat diisi. Sekitar 40 tulisan sekali pakai habis dan 40 sekali isi penuh. Tiap tulisan membuat lampu berkedip beberapa milidetik, paling sering sekitar 11 menit sekali saat diisi.
-- Kalau keyboard menyala sudah dalam keadaan diisi, hitungannya diteruskan dari simpanan itu, di layar keyboard dan di web app (web app tidak perlu diubah).
-- Simpanan ditolak kalau jauh di atas batas dari tegangan, dan dibuang kalau hitungannya terbukti salah. Tampilannya lalu seperti sebelumnya: persen kosong. Baterai yang terbaca kosong mulai dari 0.
-- Dicabut sebelum satu menit: isinya dibaca lagi dari tegangan.
-- Memasang firmware menghapus simpanan. Persen pertama muncul setelah keyboard sempat dipakai dengan baterai atau terisi penuh.
-- Angkanya tetap perkiraan. Kecepatan mengisi mengikuti rekaman Jackrabbit, belum dibandingkan dengan keyboard pemilik.
+## The boot picture
 
-Di rakitan yang sama, bawaan empat tombol kanan dan kenop sisi Mac disamakan dengan perbaikan dari web app. 30 Desember 2026: semua tombol dan kenop di keyboard pemilik sama persis dengan bawaan baru ini.
+The picture shown for a moment after switching on is asset 10 in `flash_assets-theme.bin`, so it is in the screen's memory and not in the firmware. To change it: replace `assets/boot_img.png` (128×128; transparent becomes black), run `make-assets.py`, and send the file as in step 1 of [Installing](#installing). The firmware stays as it is.
 
-## Menu konfigurasi
+## Remembering the battery level
 
-Desain pemilik, 13 baris, 4 per halaman: Show GIF, Lighting, Screen, Connection | Power, Indicators, Clock, Battery | Profiles, Music, Reset, Diagnostics | Exit. Help ada di dalam Diagnostics.
+Moving the switch from wireless to cable restarts the keyboard, and Jackrabbit only stores the level above 90%. What `battery.c` does now:
 
-- Digambar prosesor dari huruf dan ikon di flash firmware, maksimal 512 byte per putaran. Tidak memakai memori layar.
-- Halaman yang desainnya tidak dibuat pemilik (konfirmasi, pairing, info, bantuan) memakai gaya layar pengatur nilai.
-- Battery: Percent atau Icon only. Pilihan lama Hours/Both dianggap Percent.
-- Music: Elapsed, Remaining, Off. Music+clock (Fn+M, web app) dianggap Off karena hasilnya sama di layar utama.
-- Clock: Off tidak ditawarkan di menu, tapi Fn+C dan web app masih bisa; klik Format mengembalikan jam.
-- Setelan Font tidak ada lagi di menu dan disembunyikan di web app.
+- The level is stored every 2.5% (rounded down), in use and while charging. That is about 40 writes per discharge and 40 per charge. Each makes the lights blink for a few milliseconds, about every 11 minutes at most while charging.
+- A keyboard that starts while already charging goes on from the stored level, on its screen and in the web app.
+- A stored level far above what the voltage allows is refused, and it is thrown away when the count turns out wrong. The percentage is then empty, as before. A battery that reads as empty starts from 0.
+- Unplugged within a minute: the level is read from the voltage again.
+- Installing firmware erases the stored level. The first percentage appears after the keyboard has run on its battery or has been charged fully.
+- The number is still an estimate. The speed of charging follows Jackrabbit's recordings and hasn't been compared with the owner's keyboard.
+
+## The menu
+
+The owner's design: 13 rows, 4 to a page: Show GIF, Lighting, Screen, Connection | Power, Indicators, Clock, Battery | Profiles, Music, Reset, Diagnostics | Exit. Help is inside Diagnostics.
+
+- The processor draws it from letters and icons inside the firmware, 512 bytes a pass at most. It doesn't use the screen's memory.
+- Pages that the design doesn't have (confirming, pairing, information, help) look like the page that sets a value.
+- Battery: Percent or Icon only. The older choices Hours and Both count as Percent.
+- Music: Elapsed, Remaining, Off. Music+clock (Fn+M, web app) counts as Off, because both look the same on this home screen.
+- Clock: the menu doesn't offer Off, but Fn+C and the web app do; clicking Format brings the clock back.
+- The Font setting is gone from the menu and hidden in the web app.
 
 ## Show GIF
 
-- Ada tiga layar: jam, GIF, dan Configuration. `Fn`+kenop berpindah berurutan, lalu kembali ke jam. Tanpa GIF tersimpan, jam langsung ke Configuration.
-- Jam atau GIF yang didiamkan 5 detik setelah dipilih menjadi layar utama. Configuration yang didiamkan kembali ke layar utama itu; yang ditutup sendiri (`Fn`+kenop atau Exit) kembali ke jam. Layar utama dan GIF pilihan diingat setelah dimatikan (bit 4-6 di bita mode daya).
-- Selama GIF tampil, kenop tetap mengatur volume dan mute. Teks status (koneksi, Caps Lock, lagu) tidak tampil di atas GIF.
-- Show GIF, baris paling atas di menu, berisi daftar GIF yang tersimpan (GIF 1 sampai GIF 3), dengan centang di yang terakhir dipakai. Memilih satu langsung menampilkannya.
-- Layar mati menurut mode daya, sama seperti jam; GIF berhenti di tempat dan lanjut saat layar menyala. Di Lights out, layar menyala 4 detik setelah berpindah. Saat baterai masuk cadangan terakhir, GIF minggir supaya "Charge now" terlihat, lalu kembali.
-- Belum ada GIF: judul menu menjadi "No GIF yet". Memori sedang ditulis: "Busy, try again". GIF yang tampil berhenti selama web app menulis, lalu kembali.
-- Selama web app mengirim gambar, layar menampilkan "Downloading..." dengan persen, bar, dan GIF keberapa; sesudahnya "Saved" sebentar. Hurufnya ada di firmware, jadi layar ini tidak membaca memori yang sedang ditulis.
-- Format dan perintahnya di [docs/JACKRABBIT.md](../../docs/JACKRABBIT.md). Menulis dan mencocokkan memori sekarang 32 sampai 256 byte sekali jalan, bukan satu per satu.
+- There are three screens: clock, GIF and Configuration. `Fn`+knob goes through them in that order and back to the clock. Without a stored GIF, the clock leads straight to Configuration.
+- A clock or GIF left alone for 5 seconds becomes the home screen. Configuration left alone returns to that home screen; closed by hand (`Fn`+knob or Exit), it returns to the clock. The home screen and the chosen GIF are remembered after switching off (bits 4-6 of the power mode's byte).
+- While a GIF shows, the knob is still volume and mute. Status texts (connection, Caps Lock, songs) don't appear over a GIF.
+- Show GIF, the menu's first row, lists the stored GIFs (GIF 1 to GIF 3), with a check mark at the last one used. Choosing one shows it at once.
+- The screen goes dark according to the power mode, as with the clock; the GIF stops where it is and goes on when the screen is lit. In Lights out the screen is lit for 4 seconds after switching. At the battery's last reserve the GIF makes way for "Charge now", and comes back afterwards.
+- No GIF yet: the menu's title says "No GIF yet". The memory is being written: "Busy, try again". A GIF that shows stops while the web app writes, then comes back.
+- While the web app sends a picture, the screen shows "Downloading..." with a percentage, a bar and the GIF's number, and afterwards "Saved" for a moment. Its letters are in the firmware, so this screen doesn't read the memory that is being written.
+- The format and commands are in [docs/JACKRABBIT.md](../../docs/JACKRABBIT.md#images-and-gifs).
 
-## Macro
+## Macros
 
-- Sampai 16 macro, dibuat di web app, disimpan di memori layar, dan jalan di komputer mana pun lewat kabel, dongle, atau Bluetooth. Format dan aturannya di [docs/JACKRABBIT.md](../../docs/JACKRABBIT.md).
-- Layar menampilkan "Macro on", "Macro off", atau "No macro". Keyboard tidak tidur selama macro jalan; pengulangan berhenti saat baterai masuk cadangan terakhir.
-- Dua kesalahan ditemukan lewat simulasi dan sudah dibetulkan: GIF di layar utama membuat penyimpanan ditolak, dan `Esc` tidak membatalkan macro yang sedang antre.
+- Up to 16, made in the web app and stored in the screen's memory. The format and rules are in [docs/JACKRABBIT.md](../../docs/JACKRABBIT.md#macros).
+- The screen says "Macro on", "Macro off" or "No macro". The keyboard doesn't fall asleep while one runs; repeating stops at the battery's last reserve.
 
-## Tanggal
+## The date
 
-Tanggal adalah pilihan on/off (bawaan: on), tampil di bawah jam di semua format, dan tidak pernah sendirian. Diubah lewat menu keyboard (Clock, Show date) atau web app. Fn+C tidak lagi melewati "Date". Disimpan di bit 5-6 pengaturan jam; nomor pengaturan untuk web app: 16.
+The date is on or off (on by default), appears under the clock in every format, and never alone. Change it in the menu (Clock, Show date) or in the web app. Fn+C no longer passes "Date". It is stored in bits 5-6 of the clock setting.
 
-## Lagu
+## Songs
 
-- Selama lagu main, jam dan tanggal diganti judul dan sisa waktu di bawahnya. Judul lebih dari 16 huruf bergeser 1 px tiap 40 ms, diam 2 detik di kedua ujung. Maksimal 48 huruf.
-- Durasi tidak diketahui (siaran langsung): yang tampil waktu berjalan. Pilihan Music di menu tetap berlaku: Time, Left (bawaan sekarang), Music+clock dan Off menampilkan jam.
-- Keyboard tidak tahu lagu sendiri. `node firmware/tools/send-assets/lagu.mjs` membacanya dari macOS dan mengirimnya lewat kabel. Berlaku untuk aplikasi yang muncul di "Now Playing" macOS. Yang sudah terbukti: YouTube Music di Safari. Spotify dan Apple Music belum dicoba.
-- Program itu memakai MediaRemote, bagian macOS yang tidak didokumentasikan Apple, jadi pembaruan macOS bisa merusaknya. Huruf non-Latin tidak ada di layar dan dilewati.
-- Dengan Jackrabbit 0.7.0 yang terpasang sekarang, program mengirim dua baris pendek ke tampilan lama. Dites 29 Desember 2026 ke keyboard asli dengan judul contoh: baris, waktu, dan hapus diterima; perintah judul utuh ditolak seperti seharusnya. Setelah itu lagu YouTube Music di Safari juga terkirim dan diterima keyboard. macOS cuma melaporkan satu media; media lain yang dijeda bisa merebutnya sebentar, jadi pengirim menahan lagu 5 detik.
-- Perintah baru: `07 12 05 <mulai> <panjang> <maks. 27 huruf>`. Lewat dongle maksimal 21 huruf per potong, sisanya nol, dibungkus amplop `raw81` (lihat `dongle.mjs`).
+- While a song plays, its title and the time below it take the place of the clock and date. A title longer than 16 letters moves 1 px every 40 ms and rests 2 seconds at both ends. 48 letters at most.
+- With an unknown length (a live stream) the time elapsed is shown. The Music setting still counts: Time, Left (the default); Music+clock and Off show the clock.
+- The keyboard can't know the song by itself. `firmware/tools/send-assets/song.mjs` reads it from macOS and sends it over the cable or the dongle. It works for apps that appear in macOS's Now Playing. Confirmed: YouTube Music in Safari. Spotify and Apple Music haven't been tried.
+- That program uses MediaRemote, a part of macOS that Apple doesn't document, so an update of macOS can break it. The screen has no letters outside basic Latin; they are left out.
+- macOS only reports one player. Another, paused one can take over for a moment, so the sender holds on to a song for 5 seconds.
+- With plain Jackrabbit 0.7.0 the program sends two short lines instead.
+- The command: `07 12 05 <offset> <length> <27 characters at most>`. Through the dongle 21 characters a part, the rest zero, inside a `raw81` envelope (see `dongle.mjs`).
 
-## Tombol
+## Keys
 
-- Caps Lock menjadi Caps Lock biasa, dan baris F sisi Mac menjadi fungsi media, langsung dari firmware.
-- F5 = Dikte (`MAC_DICT`, consumer `0xCF`). F6 = Fokus (`MAC_FOCUS`, system `0x9B`), hanya lewat kabel. Keduanya terbukti jalan di macOS (30 Desember 2026).
+- Caps Lock is a normal Caps Lock. The four keys at the right do what is printed on them. The Mac side's F keys are media keys, and its knob makes full volume steps.
+- F5 = Dictation (`MAC_DICT`, consumer `0xCF`). F6 = Focus (`MAC_FOCUS`, system `0x9B`), only over the cable. Both were seen to work in macOS (30 December 2026).
 
-## Urutan pasang (butuh izin baru dari pemilik)
+## Installing
 
-Sudah dijalankan sekali persis seperti ini dan berhasil.
+These are the commands used on the owner's keyboard. For a guide with checks and help, use [the main README](../../README.md#install-the-firmware-step-by-step).
 
-Persiapan: keyboard lain untuk mengetik, AK820 langsung ke Mac tanpa hub, switch `cable`, Mac dicolok charger, tab web app ditutup. Pengirim lagu sekarang menyala otomatis: matikan dulu dengan `launchctl bootout gui/$(id -u)/local.ak820.lagu`, dan nyalakan lagi sesudahnya dengan `zsh firmware/tools/send-assets/otomatis.sh pasang`.
+Before you start: another keyboard to type on, the AK820 plugged straight into the Mac, its switch on `cable`, the Mac on its charger, and the web app's tab closed. If the song sender is on, turn it off with `launchctl bootout gui/$(id -u)/local.ak820.song`, and on again afterwards with `zsh firmware/tools/send-assets/autostart.sh install`. Save the settings with `backup.mjs` first and put them back with `restore.mjs` at the end (both in `firmware/tools/send-assets/`).
 
-1. Paket gambar: `cd firmware/tools/send-assets && node send.mjs --theme --write`. Harus berakhir `written and verified 0xe0c25f0e`. Firmware sekarang tetap jalan dengannya. Matikan total sesudahnya (cabut USB 10 detik).
-2. Masuk mode instalasi: tekan `Fn`+`Esc`. ID USB harus menjadi `0C45:7140`. Cek tanpa menulis: `./firmware/tools/sonixflasher-3.1.0/sonixflasher --vid-pid 0c45/7140 --info`.
-3. **Menghapus lalu menulis firmware. Kabel tidak boleh dicabut:** `./firmware/tools/sonixflasher-3.1.0/sonixflasher --vid-pid 0c45/7140 --file firmware/build/out/via-fpb-ebabf5f4-dirty-20261229-223822.bin`. Checksum yang benar: `0x1927`.
-4. Matikan total, lalu setel jam dan kembalikan pengaturan lama: `cadangan.mjs` sebelum langkah 1, `pulihkan.mjs` sesudahnya (keduanya di `firmware/tools/send-assets/`).
+1. The assets, only when they changed: `cd firmware/tools/send-assets && node send.mjs --theme --write`. It must end with `written and verified 0xd37dc312`. Then switch the keyboard fully off (unplug USB for 10 seconds).
+2. Install mode: press `Fn`+`Esc`. The USB ID must become `0C45:7140`. Look without writing: `./firmware/tools/sonixflasher-3.1.0/sonixflasher --vid-pid 0c45/7140 --info`.
+3. **Erases and writes the firmware. Don't unplug the cable:** `./firmware/tools/sonixflasher-3.1.0/sonixflasher --vid-pid 0c45/7140 --file firmware/build/out/<build>.bin`. Compare the checksum with the one `make.sh` printed.
+4. Switch it fully off, then set the clock and put the settings back.
 
-Kalau gagal di langkah 3: jangan cabut, ulangi perintah yang sama. Kembali ke Jackrabbit resmi: langkah 2, lalu langkah 3 dengan `firmware/jackrabbit-0.7.0/ak820pro-via-fpb.bin` (checksum `0x46be`). Aset tema boleh dibiarkan.
+If step 3 fails: don't unplug it, repeat the same command. Back to plain Jackrabbit: step 2, then step 3 with `firmware/jackrabbit-0.7.0/ak820pro-via-fpb.bin` (checksum `0x46be`). Our assets can stay.

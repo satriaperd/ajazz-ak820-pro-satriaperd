@@ -1,163 +1,163 @@
-# Protokol Jackrabbit yang dipakai web app
+# How Jackrabbit and Orange Leaf's firmware are controlled
 
-Berlaku untuk Jackrabbit **0.7.0**. Sumbernya `hid_protocol.c` dan `menu/profiles.c` di kode firmware, lalu dicocokkan dengan keyboard asli pada 29 Desember 2026. Kodenya di `src/protocol/jackrabbit.ts`.
+What the web app sends to a keyboard with Jackrabbit **0.7.0** or this project's firmware, which is based on it. It comes from `hid_protocol.c` and `menu/profiles.c` in the firmware's source, and was compared with a real keyboard on 29 December 2026. The code is `src/protocol/jackrabbit.ts`.
 
-## Cara mengenali
+"Our firmware only" means that Jackrabbit doesn't know the command. Builds are named by their checksum or build date; [CHANGELOG.md](../CHANGELOG.md) lists them.
 
-ID USB sama dengan stock (`0C45:8009`), tapi halaman HID-nya beda:
+## Recognizing it
 
-| Firmware | Halaman HID |
+The USB ID is the same as the original firmware's (`0C45:8009`), but the HID page differs:
+
+| Firmware | HID page |
 |---|---|
-| Stock | `0xFF13` (pengaturan) dan `0xFF68` (layar) |
-| Jackrabbit | `0xFF60`, usage `0x61`, laporan 32 byte, report ID 0 |
+| Original | `0xFF13` (settings) and `0xFF68` (screen) |
+| Jackrabbit | `0xFF60`, usage `0x61`, reports of 32 bytes, report ID 0 |
 
-Halaman `0xFF60` dipakai semua firmware QMK. Karena itu web app bertanya dulu lewat `07 13 10 07`. Firmware dianggap cocok kalau byte 5 = 27, byte 8 = `0xA4`, dan bit `0x38` di byte 10 menyala. Selain itu ditolak sebelum ada yang diubah.
+All QMK firmware uses page `0xFF60`, so the web app first asks with `07 13 10 07`. The firmware fits when byte 5 = 27, byte 8 = `0xA4`, and the bits `0x38` of byte 10 are set. Anything else is refused before something is changed.
 
-Balasan mengulang byte awal perintah. Byte 0 = `0xFF` berarti perintah tidak dikenal.
+An answer repeats the first bytes of the command. Byte 0 = `0xFF` means that the command isn't known.
 
-## Perintah
+## Commands
 
-| Byte | Fungsi | Balasan |
+| Bytes | Purpose | Answer |
 |---|---|---|
-| `07 10 03 yy mm dd wd hh mi ss msLo msHi 00 FF 7F` | Atur jam | [3]: 0 atau 1 diterima, `0xFE` ulangi |
-| `07 11 01` | Memori layar | [3] status, [4..6] ID chip |
-| `07 13 01` | Kesehatan | [24..27] jeda terlama (ms), [28..29] kecepatan scan, [30] restart karena macet |
-| `07 13 02` | Daya dan koneksi | [3] koneksi (0 diam, 1 menyambung, 2 pairing, 3 terhubung, 4 ditolak), [6] bit 2 = lewat kabel, [7] penyebab nyala, [12..13] tegangan masuk (mV), [21] pembacaan tegangan 0-100 (`5C`, `0xFF` tidak ada), [26..27] baterai (mV), [30] sumber daya |
-| `07 13 04` | Penghitung lain | [8..11] jeda 25 ms atau lebih, [28..29] jumlah tombol ditekan (kembali ke 0 setelah 65535) |
-| `07 13 05` | Nolkan penghitung | restart karena macet tidak ikut |
-| `12 alamat(2) n` | Fungsi tombol | [4..] kode tombol, 2 byte per tombol, 180 byte per lapisan, maksimal 28 byte sekali baca |
-| `07 13 09` | Umur dan build | [4..7] lama menyala (ms), [8..11] kode build |
-| `07 13 0F` | Baterai | [7..8] isi per mil, [19..20] sisa menit (`0xFFFF` tidak diketahui) |
-| `07 13 10 07` | Bentuk profil | [9] 1 Windows, 2 Mac; [11] orientasi |
-| `07 13 10 04 01` | Pengaturan sekarang | [4..30] satu record |
-| `07 13 10 00 p` | Halaman blok profil (0 sampai 8) | [6..31] |
-| `07 13 10 09 f v` | Ubah satu pengaturan | [6] status |
-| `07 13 10 0A slot sisi` | Pakai profil | [5] status |
-| `07 13 10 0B op slot sisi nama…` | 1 simpan, 2 ganti nama, 3 hapus, 4 pengaturan awal | [30] slot, [31] status |
-| `04 lapisan baris kolom` / `05 …` | Baca / tulis fungsi tombol (VIA) | [4..5] kode tombol |
-| `14 lapisan 0 arah` / `15 …` | Baca / tulis putaran kenop; arah 1 = kanan | [4..5] kode tombol |
+| `07 10 03 yy mm dd wd hh mi ss msLo msHi 00 FF 7F` | Set the clock | [3]: 0 or 1 accepted, `0xFE` try again |
+| `07 11 01` | Screen memory | [3] status, [4..6] chip ID |
+| `07 13 01` | Health | [24..27] longest pause (ms), [28..29] scan rate, [30] restarts after getting stuck |
+| `07 13 02` | Power and connection | [3] connection (0 idle, 1 connecting, 2 pairing, 3 connected, 4 refused), [6] bit 2 = over the cable, [7] why it started, [12..13] input voltage (mV), [21] voltage reading 0-100 (`5C`, `0xFF` none), [26..27] battery (mV), [30] power source |
+| `07 13 04` | Other counters | [8..11] pauses of 25 ms or more, [28..29] keys pressed (back to 0 after 65535) |
+| `07 13 05` | Reset the counters | restarts after getting stuck stay |
+| `12 address(2) n` | Key functions | [4..] keycodes, 2 bytes a key, 180 bytes a layer, 28 bytes a read at most |
+| `07 13 09` | Uptime and build | [4..7] uptime (ms), [8..11] build code |
+| `07 13 0F` | Battery | [7..8] level in per mille, [19..20] minutes left (`0xFFFF` unknown) |
+| `07 13 10 07` | Shape of the profiles | [9] 1 Windows, 2 Mac; [11] orientation |
+| `07 13 10 04 01` | Settings in use | [4..30] one record |
+| `07 13 10 00 p` | Page of the profiles' block (0 to 8) | [6..31] |
+| `07 13 10 09 f v` | Change one setting | [6] status |
+| `07 13 10 0A slot side` | Use a profile | [5] status |
+| `07 13 10 0B op slot side name…` | 1 save, 2 rename, 3 delete, 4 default settings | [30] slot, [31] status |
+| `04 layer row column` / `05 …` | Read / write a key's function (VIA) | [4..5] keycode |
+| `14 layer 0 direction` / `15 …` | Read / write a turn of the knob; direction 1 = right | [4..5] keycode |
+| `07 11 08 1/0` | Unlock / lock the memory for GIFs | [3] memory status |
+| `07 11 02 address(3)` | Erase 4 KB | [3] memory status |
+| `07 11 03 address(3)`, then `04 n data…` and `05` | Write: begin, data, end | [3] memory status |
+| `07 11 06 address(3) length(3)`, then `09` while [3] = 4 | CRC32 of the memory | [4..7] |
+| `07 11 0A number data(28)` | Fast write, after `03`. **Our firmware only** | [3] memory status, [4] the number it waits for |
+| `07 11 0B address(3)` | Erase 32 KB. **Our firmware only** | [3] memory status |
+| `07 11 0C` | Saved GIFs. **Our firmware only** | [4] places, [5] frames at most, [6] showing now, then from [8] for each place: number of frames and ID (4) |
+| `07 11 0D percent place` | The keyboard's upload screen: 0 to 100, place 0 to 2. **Our firmware only, from `0xa94b`** | [3] memory status |
+| `07 11 0E` | About the macros. **Our firmware only, from `0x9517`** | [3] memory status, [4] version 1, [5] 16 places, [6] bank in use (`0xFF` empty), [7] macro running (`0xFF` none), [8..11] sequence, [12..13] length |
+| `07 11 0F offset(2)` | Contents of the macro bank in use. **Our firmware only, from `0x9517`** | [3] memory status, [4..31] 28 bytes |
+| `07 11 10` | The lighting effects this firmware has. **Our firmware only, from build `20261231-114750`** | [3] 0, [4] how many, [5..] effect numbers, in the menu's order |
+| `07 11 11 offset` | The choices per effect in use. **Our firmware only, from build `20261231-160242`** | [3] memory status (1 while they are being read), [4..31] 28 bytes from `offset` |
 
-| `07 11 08 1/0` | Buka / tutup kunci memori GIF | [3] status memori |
-| `07 11 02 alamat(3)` | Hapus 4 KB | [3] status memori |
-| `07 11 03 alamat(3)` lalu `04 n data…` dan `05` | Tulis: mulai, isi, selesai | [3] status memori |
-| `07 11 06 alamat(3) panjang(3)`, lalu `09` selama [3] = 4 | CRC32 isi memori | [4..7] |
-| `07 11 0A urutan data(28)` | Tulis cepat, setelah `03`. **Hanya firmware kita** | [3] status memori, [4] urutan yang ditunggu |
-| `07 11 0B alamat(3)` | Hapus 32 KB. **Hanya firmware kita** | [3] status memori |
-| `07 11 0C` | GIF tersimpan. **Hanya firmware kita** | [4] jumlah tempat, [5] frame maksimal, [6] sedang tampil, lalu dari [8] per tempat: jumlah frame dan ID (4) |
-| `07 11 0D persen tempat` | Layar upload di keyboard: 0 sampai 100, tempat 0 sampai 2. **Hanya firmware kita, mulai `0xa94b`** | [3] status memori |
-| `07 11 0E` | Info macro. **Hanya firmware kita, mulai `0x9517`** | [3] status memori, [4] versi 1, [5] 16 tempat, [6] bank yang dipakai (`0xFF` kosong), [7] macro yang sedang jalan (`0xFF` tidak ada), [8..11] urutan, [12..13] panjang |
-| `07 11 0F geser(2)` | Isi bank macro yang dipakai. **Hanya firmware kita, mulai `0x9517`** | [3] status memori, [4..31] 28 byte |
-| `07 11 10` | Efek lampu yang ada di firmware ini. **Hanya firmware kita, mulai rakitan `20261231-114750`** | [3] 0, [4] jumlah, [5..] nomor efek, urut seperti di menu |
-| `07 11 11 geser` | Pilihan warna per efek yang sedang dipakai. **Hanya firmware kita, mulai rakitan `20261231-160242`** | [3] status memori (1 selagi dibaca dari memori), [4..31] 28 byte isi, mulai dari `geser` |
+Memory status: 0 done, 1 busy (try again), 2 refused, 3 not valid, 4 not finished.
 
-Status memori: 0 berhasil, 1 sibuk (ulangi), 2 ditolak, 3 tidak valid, 4 belum selesai.
+Settings status: 0 done, 1 and 2 the contents have changed meanwhile, 3 busy, 4 not valid or full, 8 done, but without its lighting effect.
 
-Status pengaturan: 0 berhasil, 1 dan 2 isi sudah berubah, 3 sibuk, 4 tidak valid atau penuh, 8 berhasil tanpa efek lampunya.
+Settings (`f`): 1 lights, 2 effect, 3 hue, 4 saturation, 5 brightness, 6 speed, 7 screen, 8 Caps Lock light, 9 charging light, 10 clock, 11 music, 12 battery display, 13 font, 14 power mode, 15 orientation, 16 date (our firmware only). Allowed values are in `MIN` and `MAX`.
 
-Pengaturan (`f`): 1 lampu, 2 efek, 3 rona, 4 kepekatan, 5 kecerahan, 6 kecepatan, 7 layar, 8 penanda Caps Lock, 9 penanda isi daya, 10 jam, 11 musik, 12 info baterai, 13 font, 14 mode daya, 15 orientasi. Nilai yang boleh ada di `MIN` dan `MAX`.
+Not used by the web app: the commands that restore profiles (subs 1, 2, 3, 5).
 
-Tidak dipakai dari web app: perintah pemulihan profil (sub 1, 2, 3, 5).
+## Lighting effects
 
-## Efek lampu
+An effect's number is forever, and numbers are only ever added (`check_effect_ids.py` guards this), so old profiles keep working. Numbers 1 to 13 except 3, 7 and 8 have existed since Jackrabbit; the web app uses that list when `07 11 10` is answered with `0xFF`. Their names in the app are `effect<number>` in `src/ui/locales/`.
 
-Nomor efek tetap selamanya dan hanya boleh ditambah (`check_effect_ids.py` menjaganya), jadi profil lama tetap cocok. Nomor 1 sampai 13 kecuali 3, 7, dan 8 ada sejak Jackrabbit; web app memakai daftar itu kalau `07 11 10` dijawab `0xFF`. Namanya di web: `effect<nomor>` di `src/ui/locales/`.
+The keyboard drawn on the LED page works out its effects by itself in `src/ui/board-effects.ts`, an exact copy of the firmware's arithmetic. `firmware/theme/test_led.mjs` compares the 20 effects, with and without the choices below, with the firmware's real code: 30,800 pictures are exactly alike. Only an approximation: color and brightness on a computer screen, and where the random effects blink.
 
-Gambar keyboard di halaman LED menghitung efeknya sendiri di `src/ui/board-effects.ts`, salinan persis hitungan firmware. `firmware/theme/tes_led.mjs` membandingkan 20 efek itu, dengan dan tanpa pilihan di bawah, dengan kode firmware yang asli: 30.800 gambar sama persis. Yang hanya perkiraan: warna dan terang di layar komputer, dan letak kedip pada efek acak.
+**Merged effects.** Ripple (18) is now the same as Splash (17), and Rain RGB (11) the same as Rain (13). Old numbers aren't used again: old profiles and settings that hold one load its replacement by themselves.
 
-**Efek yang digabung.** Ripple (18) sekarang sama dengan Splash (17), dan Rain RGB (11) sama dengan Rain (13). Nomor lama tidak dipakai ulang: profil dan setelan lama yang memakainya otomatis memuat penggantinya.
+**The choices per effect** live in the screen's memory at `0x547000` (one sector of 4 KB) and count for all profiles. The web app writes them with the same memory commands as macros. When the CRC or the contents are wrong, the keyboard uses its defaults.
 
-**Pilihan per efek** disimpan di memori layar, di `0x547000` (satu sektor 4 KB), dan berlaku untuk semua profil. Web app menulisnya lewat perintah memori yang sama dengan macro. Kalau CRC atau isinya salah, keyboard memakai bawaannya.
-
-| Byte | Isi |
+| Byte | Contents |
 |---|---|
 | 0 | `AKL1` |
-| 4 | Panjang isi = 206 (1), tiga nol |
-| 8 | Tombol yang memakai warna kedua, 1 bit per lampu (11) |
-| 19 | Jumlah efek = 10 (1) |
-| 20 | 10 × 16 byte, urut efek 5, 6, 7, 8, 14, 10, 17, 20, 13, 12: nomor efek, warna (0 RGB, 1 satu warna, 2 gradasi), balik arah, jumlah warna gradasi (2 sampai 5), terang (hanya Drift), nol, lalu 5 × rona dan kepekatan |
-| 180 | Dua warna: jumlah tab = 5, tab yang dipakai (0 huruf dan angka, 1 WASD dan panah, 2 angka, 3 selang-seling baris, 4 custom) |
-| 182 | Tab custom: tombol yang memakai warna utama, 1 bit per lampu (11), nol |
-| 194 | 5 tab × rona dan kepekatan warna utama, lalu warna kedua (20) |
-| 214 | CRC32 byte 0 sampai 213 |
+| 4 | Length of the body = 206 (1), three zeros |
+| 8 | Keys that use the second color, 1 bit per light (11) |
+| 19 | Number of effects = 10 (1) |
+| 20 | 10 × 16 bytes, for effects 5, 6, 7, 8, 14, 10, 17, 20, 13, 12: effect number, colors (0 RGB, 1 one color, 2 gradient), reversed, number of gradient colors (2 to 5), light (Drift only), zero, then 5 × hue and saturation |
+| 180 | Two Colors: number of tabs = 5, tab in use (0 letters and digits, 1 WASD and arrows, 2 digits, 3 every other row, 4 custom) |
+| 182 | The custom tab: keys that use the main color, 1 bit per light (11), zero |
+| 194 | 5 tabs × hue and saturation of the main color, then of the second (20) |
+| 214 | CRC32 of bytes 0 to 213 |
 
-**Dua warna** (2) memakai warna dari tab yang dipakai, bukan rona, kepekatan, atau kecepatan di setelan. Firmware hanya membaca tombol di byte 8; web app yang mengisinya dari tab. Di Jackrabbit dan firmware kita sebelumnya, warna kedua adalah rona pertama ditambah kecepatan, jadi keduanya sama kalau kecepatannya 0 atau 255. Rakitan `20261231-151622` (hanya pernah ada di keyboard pemilik) memakai isi 172 byte tanpa tab; web app menganggapnya tidak punya pilihan.
+**Two Colors** (2) takes its colors from the tab in use, not from the hue, saturation or speed settings. The firmware only reads the keys in byte 8; the web app fills them in from the tab. In Jackrabbit and our earlier firmware the second color was the first hue plus the speed, so both were the same at speed 0 or 255. Build `20261231-151622` (it was only ever on the owner's keyboard) uses a body of 172 bytes without tabs; the web app treats it as having no choices.
 
-Yang bisa diatur: gradasi dan balik arah untuk 5, 6, 7, 8, 14; RGB, satu warna, atau gradasi untuk 10, 17, 20, 12; RGB atau satu warna untuk 13; terang untuk 12. Kodenya `rgb_options.c` di firmware dan `src/protocol/light-options.ts` di web.
+What can be chosen: gradient and direction for 5, 6, 7, 8, 14; RGB, one color or a gradient for 10, 17, 20, 12; RGB or one color for 13; light for 12. The code is `rgb_options.c` in the firmware and `src/protocol/light-options.ts` in the web app.
 
-## Gambar dan GIF
+## Images and GIFs
 
-Web app hanya menulis di `0x540000` sampai `0xCE0000`. Isinya tiga tempat, masing-masing sampai 81 gambar 128×128 RGB565 little-endian (32.768 byte):
+The web app only writes from `0x540000` to `0xCE0000`. That holds three places, each with up to 81 pictures of 128×128 RGB565 little-endian (32,768 bytes):
 
-- Kepala tempat ke-`n`: `0x540000 + n × 0x1000`, 100 byte. `AKG1`, jumlah gambar, tiga nol, ID (4), lama tiap gambar dalam 10 ms (minimal 4), nol sampai byte 95, lalu CRC32 byte 0 sampai 95.
-- Gambar ke-`f`: `0x540000 + 0x8000 × (1 + n × 81 + f)`.
+- Header of place `n`: `0x540000 + n × 0x1000`, 100 bytes. `AKG1`, number of pictures, three zeros, ID (4), each picture's time in 10 ms (at least 4), zeros up to byte 95, then the CRC32 of bytes 0 to 95.
+- Picture `f`: `0x540000 + 0x8000 × (1 + n × 81 + f)`.
 
-Urutan menyimpan: buka kunci, hapus kepala, lalu tiap gambar dihapus, ditulis, dan dicocokkan CRC-nya, terakhir kepala ditulis. Kalau terputus di tengah, tempat itu kosong dan dua lainnya tetap utuh. Tulis cepat mengirim sampai 8 paket sekaligus; paket yang bukan gilirannya dijawab sibuk dengan nomor yang ditunggu, lalu dikirim ulang dari situ.
+The order of saving: unlock, erase the header, then erase, write and check the CRC of each picture, and write the header last. When it is cut short, that place is empty and the other two are intact. Fast writing has up to 8 packets on their way; a packet out of turn is answered with busy and the number the keyboard waits for, and sending goes on from there.
 
-Di keyboard asli: 1,95 detik per frame, CRC cocok (`firmware/tools/send-assets/cek-gif.mjs`); pemilik melaporkan Show GIF normal.
+On the real keyboard: 1.95 seconds per frame, CRC correct (`firmware/tools/send-assets/check-gif.mjs`); the owner reported that Show GIF works.
 
-Layar upload muncul pada `0D` pertama dan menutup menu kalau sedang terbuka. Setelah 100 dan kunci ditutup, "Saved" tampil 1,5 detik. Kalau kunci ditutup sebelum 100, layar utama langsung kembali. Membuka kunci memori menghentikan GIF yang tampil; sesudahnya GIF itu kembali sendiri. Tanpa kabar 6 detik (kabel tercabut, halaman ditutup), layarnya menutup sendiri. Firmware GIF yang pertama (`0x9b9f`) menjawab `0xFF`, dan web app mengabaikannya.
+The upload screen appears at the first `0D` and closes the menu if that is open. After 100 and the lock, "Saved" shows for 1.5 seconds. Locked before 100, the home screen comes back at once. Unlocking the memory stops a GIF that shows; it comes back by itself afterwards. After 6 seconds of silence (cable pulled, page closed) the screen closes by itself. The first firmware with GIFs (`0x9b9f`) answers `0xFF`, which the web app ignores.
 
-Format dan urutannya ada di `src/protocol/screen-memory.ts`. `firmware/theme/tes_gif.mjs` menguji pengirim ini lawan kode firmware yang asli dengan chip memori tiruan.
+The format and the order are in `src/protocol/screen-memory.ts`. `firmware/theme/test_gif.mjs` tests this sender against the firmware's real code with a made-up memory chip.
 
-## Macro
+## Macros
 
-Firmware kita menyimpan sampai 16 macro di memori layar, bukan di EEPROM: tempat macro VIA di Jackrabbit cuma 18 byte. Ada dua bank 8 KB, `0x543000` dan `0x545000`, di sela antara kepala GIF dan gambar pertama. Web app menulis bank yang sedang tidak dipakai, lalu keyboard memilih yang CRC-nya benar dan urutannya paling baru. Kalau penyimpanan terputus, macro lama tetap jalan.
+Our firmware keeps up to 16 macros in the screen's memory instead of the EEPROM, where Jackrabbit has only 18 bytes for VIA macros. There are two banks of 8 KB, `0x543000` and `0x545000`, between the GIFs' headers and the first picture. The web app writes the bank that isn't in use, and the keyboard takes the one with a correct CRC and the newest sequence. When saving is cut short, the old macros still work.
 
-| Byte | Isi |
+| Byte | Contents |
 |---|---|
 | 0 | `AKM1` |
-| 4 | Urutan (4) |
-| 8 | Panjang tanpa CRC (2), jumlah tempat = 16 (1), nol |
-| 12 | 16 × 12 byte: letak langkah (2), panjangnya (2), letak nama (2), panjangnya (1), cara jalan (1), jumlah ulang (1), jarak antar tombol dalam ms, minimal 5 (1), jeda antar ulangan (2) |
-| 204 | Langkah dan nama |
-| panjang | CRC32 |
+| 4 | Sequence (4) |
+| 8 | Length without the CRC (2), number of places = 16 (1), zero |
+| 12 | 16 × 12 bytes: offset of the steps (2) and their length (2), offset of the name (2) and its length (1), how it runs (1), repeats (1), time between keys in ms, at least 5 (1), pause between rounds (2) |
+| 204 | Steps and names |
+| length | CRC32 |
 
-- Cara jalan: 0 sekali, 1 beberapa kali, 2 nyala/mati, 3 selama ditahan.
-- Langkah: `1 mod tombol` tekan lalu lepas, `2 tombol` tekan, `3 tombol` lepas, `4 ms(2)` tunggu, `5 n huruf` teks ASCII dengan susunan US.
-- Tombol keyboard memanggil macro lewat keycode `0x7700 + nomor`, ditulis seperti fungsi tombol lain.
-- Berhenti: tekan tombolnya lagi, `Esc`, atau jalankan macro lain. Tombol yang ditahan macro selalu dilepas. Macro juga berhenti kalau komputer tidur atau web app menulis memori.
-- Tidak bisa: menggerakkan atau mengklik mouse, dan huruf di luar ASCII.
+- How it runs: 0 once, 1 several times, 2 on/off, 3 while held.
+- Steps: `1 mods key` tap, `2 key` press, `3 key` release, `4 ms(2)` wait, `5 n characters` ASCII text on a US layout.
+- A key calls a macro with keycode `0x7700 + number`, written like any other key function.
+- To stop one: press its key again, press `Esc`, or run another macro. Keys that a macro holds are always released. Macros also stop when the computer sleeps or the web app writes to the memory.
+- Not possible: moving or clicking the mouse, and characters outside ASCII.
 
-Kode: `macro.c` (di patch), `src/protocol/board-macros.ts`. `firmware/theme/tes_gif.mjs` menguji keduanya bersama-sama. Dicoba pemilik di keyboard asli 31 Desember 2026: normal.
+The code: `macro.c` (in the patch) and `src/protocol/board-macros.ts`. `firmware/theme/test_gif.mjs` tests both together. Tried by the owner on the real keyboard on 31 December 2026: works.
 
 ## Caps Lock
 
-Bawaan Jackrabbit memakai Caps Lock (baris 3, kolom 0) sebagai Fn kedua: `0x5221` di lapisan Windows (0) dan `0x5223` di lapisan Mac (2). Caps Lock biasa adalah `0x0039`. Pengaturan ini hilang kalau firmware dipasang ulang.
+Jackrabbit uses Caps Lock (row 3, column 0) as a second Fn: `0x5221` in the Windows layer (0) and `0x5223` in the Mac layer (2). A normal Caps Lock is `0x0039`. Installing firmware again resets this setting.
 
-## Fungsi tombol
+## Key functions
 
-Tombol dan kenop tersimpan di EEPROM keyboard, jadi diganti lewat `05` dan `15` tanpa memasang firmware. Lapisan: 0 Windows, 1 Windows+Fn, 2 Mac, 3 Mac+Fn. Setiap tulisan dibaca ulang. Halamannya `src/pages/remap.ts`, daftar fungsinya `src/ui/board-keys.ts`.
+Keys and knob are stored in the keyboard's EEPROM, so `05` and `15` change them without installing firmware. Layers: 0 Windows, 1 Windows+Fn, 2 Mac, 3 Mac+Fn. Every write is read back. The page is `src/pages/remap.ts`, the list of functions `src/ui/board-keys.ts`.
 
-- **Dikunci:** tombol Fn, `Fn`+`Esc` (mode instalasi), dan `Fn`+tekan kenop (firmware memakainya untuk membuka menu).
-- **Perbaikan sekali klik** hanya ditawarkan kalau isinya masih persis bawaan firmware: empat tombol kanan (bawaan Play, Home, Delete, End; tulisannya Delete, Home, Page Up, Page Down) dan volume kenop di sisi Mac (bawaan `06AA`/`06A9` = Shift+Option, seperempat langkah; yang normal ada di Fn).
-- **Bawaan firmware sudah dibetulkan** di rakitan `0x696b` (terpasang), jadi tetap benar kalau EEPROM di-reset. Perbaikan sekali klik hanya untuk rakitan lama.
-- **`§` dan `±` di Mac** bukan salah keyboard: tombolnya mengirim `0x35` yang benar, tapi macOS mencatat keyboard ini sebagai ISO (`com.apple.keyboardtype` bernilai 41; ANSI = 40), terpisah untuk kabel dan dongle. Gantinya di System Settings > Keyboard > Change Keyboard Type. Kalau kabel dan dongle sama-sama tercolok, pilihannya bisa tercatat untuk yang salah (kejadian 30 Desember 2026: dongle jadi 40, kabel tetap 41), jadi cabut dongle dulu.
+- **Locked:** the Fn key, `Fn`+`Esc` (install mode), and `Fn`+pressing the knob (the firmware opens the menu with it).
+- **One-click fixes** are only offered while a key still holds exactly the firmware's default: the four keys at the right (default Play, Home, Delete, End; printed Delete, Home, Page Up, Page Down) and the knob's volume on the Mac side (default `06AA`/`06A9` = Shift+Option, a quarter step; the normal one is under Fn).
+- **The firmware's defaults are fixed** since build `0x696b`, so they stay right when the EEPROM is reset. The one-click fixes are only for older builds.
+- **`§` and `±` on a Mac** aren't the keyboard's fault: the key sends the correct `0x35`, but macOS has this keyboard down as ISO (`com.apple.keyboardtype` is 41; ANSI = 40), separately for the cable and the dongle. Change it in System Settings > Keyboard > Change Keyboard Type. With cable and dongle both plugged in, the choice can be stored for the wrong one (it happened on 30 December 2026: the dongle became 40, the cable stayed 41), so unplug the dongle first.
 
-## Baterai saat diisi
+## The battery while charging
 
-Firmware mengosongkan persennya (`0xFFFF`) kalau keyboard menyala sudah dalam keadaan diisi, dan pindah ke posisi kabel selalu menyalakan ulang keyboard. Web app menghitung perkiraan sendiri di `src/ui/charge.ts`:
+The firmware leaves the percentage empty (`0xFFFF`) when the keyboard starts while already charging, and moving the switch to the cable position always restarts it. The web app makes an estimate of its own in `src/ui/charge.ts`:
 
-- Di bawah angka 100, `5C` diubah ke persen memakai dua rekaman pengisian dari kosong di repo jdlien/ak820-pro (`history/battery-2026-09-25`, `history/battery-2026-10-01-charge`). Sisa waktunya cocok dengan rekaman dalam 30 menit.
-- Mulai sekitar 50%, `5C` mentok di 100. Kalau sebelumnya pernah terbaca di bawah itu dan keyboard belum menyala ulang, hitungannya dilanjutkan dengan model waktu firmware (`battery_tail.h`; kosong ke penuh sekitar 9,2 jam). Kalau tidak, web app cuma menyebut batasnya: "di atas 50%" dan "paling lambat jam sekian".
-- Belum dibandingkan dengan pengisian utuh di keyboard pemilik. Kecepatannya tergantung port USB.
-- Rakitan `0x696b` (terpasang 30 Desember 2026) menyimpan isi baterai dan meneruskannya setelah keyboard menyala ulang, jadi persennya juga muncul di layar keyboard. Web app langsung memakai angka itu. Lihat "Ingatan isi baterai" di [firmware/theme/README.md](../firmware/theme/README.md).
+- Below a reading of 100, `5C` is turned into a percentage with two recordings of a charge from empty in the repository jdlien/ak820-pro (`history/battery-2026-09-25`, `history/battery-2026-10-01-charge`). The time left agrees with the recordings within 30 minutes.
+- From about 50%, `5C` is stuck at 100. If it was seen below that before and the keyboard hasn't restarted, the count goes on with the firmware's model of time (`battery_tail.h`; empty to full takes about 9.2 hours). Otherwise the web app only names the limits: "above 50%" and "at the latest by this time".
+- It hasn't been compared with a whole charge on the owner's keyboard. The speed depends on the USB port.
+- Builds from `0x696b` store the level and go on from it after a restart, so the percentage also shows on the keyboard's screen, and the web app uses that number. See "Remembering the battery level" in [firmware/theme/README.md](../firmware/theme/README.md).
 
-## Tes tombol
+## Key test
 
-Firmware tidak mau menyebut tombol mana yang ditekan (`VIA_INSECURE` mati), jadi web app memakai dua sumber:
+The firmware refuses to say which key is pressed (`VIA_INSECURE` is off), so the web app uses two sources:
 
-- **Browser** menyebut tombolnya. Kode dari browser dicocokkan dengan isi keymap sisi yang aktif, karena sisi Mac dan Windows berbeda.
-- **Penghitung keyboard** (`07 13 04`) naik setiap tombol ditekan, termasuk Fn, tombol media, dan kenop yang tidak terlihat browser. Untuk tombol itu, user mengklik gambarnya dulu lalu menekan tombolnya. Penghitung hanya membuktikan ada tombol yang ditekan, bukan tombol yang mana.
+- **The browser** names the key. Its code is matched with the keymap of the side in use, because the Mac and Windows sides differ.
+- **The keyboard's counter** (`07 13 04`) goes up with every key pressed, including Fn, media keys and the knob, which the browser can't see. For those the user first clicks the key's picture and then presses the key. The counter only proves that some key was pressed, not which one.
 
-Tombol yang mengirim kombinasi (F4 di sisi Mac mengirim Cmd+Spasi) tidak boleh menandai Cmd dan Spasi. Logikanya di `src/ui/key-test.ts`.
+Keys that send a combination (F4 on the Mac side sends Cmd+Space) must not mark Cmd and Space. The logic is in `src/ui/key-test.ts`.
 
-## Yang tidak bisa dari web
+## What the web app can't do
 
-- **Masuk mode instalasi.** Perintahnya (`07 13 79`) sengaja tidak ada di varian firmware yang terpasang. Caranya `Fn`+`Esc`.
-- **Pindah koneksi.** Web app cuma jalan lewat kabel, dan pemindahan dilakukan dari keyboard.
+- **Enter install mode.** The command for it (`07 13 79`) is deliberately missing from the kind of firmware that is installed. Use `Fn`+`Esc`.
+- **Switch the connection.** The web app only works over the cable, and switching happens on the keyboard.
 
-## Yang belum dites
+## Not tested yet
 
-- Macro lewat Bluetooth dan dongle.
-- Web app lewat Chrome di keyboard asli. Kode protokolnya sudah jalan ke keyboard itu lewat Node.
-- Menyimpan, memakai, dan menghapus profil di keyboard asli. Baru lewat keyboard tiruan (`tests/fake-jackrabbit.ts`).
+- Macros over Bluetooth and the dongle.
+- Saving, using and deleting profiles on a real keyboard. So far only with a simulated one (`tests/fake-jackrabbit.ts`).

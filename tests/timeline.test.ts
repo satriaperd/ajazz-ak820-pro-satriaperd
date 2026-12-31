@@ -1,3 +1,4 @@
+/** Which frames of an animation are sent, and for how long each is shown. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { planFrames } from '../src/media/timeline.ts';

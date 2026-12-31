@@ -5,12 +5,15 @@
 import type { Bytes } from './packets.ts';
 import { crc32 } from './screen-memory.ts';
 
+/** How many macros the keyboard keeps, and how many bytes a name may have. */
 export const MACRO_SLOTS = 16;
 export const MACRO_NAME = 24;
+/** Where the two banks are in the screen's memory; each is BANK bytes. */
 const BASE = 0x543000;
 export const BANK = 0x2000;
 export const bankAt = (bank: number) => BASE + bank * BANK;
 
+/** One step of a macro. */
 export type Action =
   /** Typed on a US layout; only characters it has. */
   | { do: 'text'; text: string }
@@ -19,9 +22,11 @@ export type Action =
   | { do: 'down' | 'up'; key: number }
   | { do: 'wait'; ms: number };
 
+/** How a macro runs: once, a number of times, until pressed again, or as long as the key is held. */
 export const PLAYS = ['once', 'times', 'toggle', 'hold'] as const;
 export type Play = (typeof PLAYS)[number];
 
+/** A macro as the page edits it. */
 export interface BoardMacro {
   /** Keys refer to a macro by this, so it never changes. */
   readonly slot: number;
@@ -38,6 +43,7 @@ export interface BoardMacro {
 
 /** The middle one is a speed another owner confirmed on this keyboard. */
 export const PACES = { fast: 8, normal: 15, slow: 40 } as const;
+/** The longest pause in milliseconds, and how often `times` may repeat. */
 export const MAX_WAIT = 60_000;
 export const TIMES = { min: 2, max: 255 } as const;
 
@@ -50,13 +56,16 @@ export function typable(text: string): { text: string; unknown: string[] } {
   return { text: clean, unknown: [...new Set([...clean].filter((c) => !/^[\x20-\x7e\n\t]$/.test(c)))] };
 }
 
+/** A bank: a head (mark, save number, length), one entry per slot, then the steps and names, and a checksum at the end. */
 const HEAD = 12;
 const ENTRY = 12;
 const FIRST = HEAD + MACRO_SLOTS * ENTRY;
 /** Room for steps and names. */
 export const MACRO_ROOM = BANK - 4 - FIRST;
+/** The first byte of each stored step. Matches macro.c. */
 const [TAP, DOWN, UP, WAIT, TEXT] = [1, 2, 3, 4, 5];
 
+/** One step as the keyboard stores it: its kind, then its values. */
 function encode(action: Action): number[] {
   switch (action.do) {
     case 'tap': return [TAP, action.mods, action.key];
@@ -74,6 +83,7 @@ function encode(action: Action): number[] {
   }
 }
 
+/** Whether something read back from storage is a step this app could have made. */
 export function isAction(value: unknown): value is Action {
   const a = value as Action | null;
   switch (a?.do) {
@@ -88,10 +98,12 @@ export function isAction(value: unknown): value is Action {
 
 /** Cuts a name to what fits, never in the middle of a character. */
 export const macroName = (name: string) => [...name].slice(0, MACRO_NAME).join('');
+/** What a macro takes up in a bank, and all of them together. */
 const nameBytes = (macro: BoardMacro) => new TextEncoder().encode(macroName(macro.name));
 export const macroBytes = (macro: BoardMacro) => macro.actions.reduce((sum, a) => sum + encode(a).length, 0) + nameBytes(macro).length;
 export const bankUsed = (macros: readonly BoardMacro[]) => macros.reduce((sum, m) => sum + macroBytes(m), 0);
 
+/** A whole bank, ready to be written. `seq` goes up with every save; the keyboard uses the bank with the higher one. */
 export function buildBank(macros: readonly BoardMacro[], seq: number): Bytes {
   if (bankUsed(macros) > MACRO_ROOM) throw new RangeError('macros do not fit');
   const out = new Uint8Array(BANK);
@@ -169,8 +181,10 @@ export function readBank(bytes: Uint8Array): BoardMacro[] | null {
 
 /* Recording */
 
+/** A key going down or up while recording, with the time in milliseconds. */
 export interface Pressed { key: number; down: boolean; at: number }
 
+/** Which character a key types on a US layout, without and with Shift. Recording turns keys back into text with these. */
 const LETTERS = 'abcdefghijklmnopqrstuvwxyz';
 const PLAIN = new Map<number, string>([
   ...Array.from(LETTERS, (c, i) => [0x04 + i, c] as const), ...Array.from('1234567890', (c, i) => [0x1e + i, c] as const), [0x2c, ' '],
@@ -180,7 +194,9 @@ const SHIFTED = new Map<number, string>([
   ...Array.from(LETTERS.toUpperCase(), (c, i) => [0x04 + i, c] as const), ...Array.from('!@#$%^&*()', (c, i) => [0x1e + i, c] as const), [0x2c, ' '],
   ...Array.from('_+{}|', (c, i) => [0x2d + i, c] as const), ...Array.from(':"~<>?', (c, i) => [0x33 + i, c] as const),
 ]);
+/** Both Shift keys as bits of `mods` (left 0x02, right 0x20). */
 const SHIFT = 0x22;
+/** Whether a key is a modifier, and its bit in `mods`. */
 const isMod = (key: number) => key >= 0xe0 && key <= 0xe7;
 const bit = (key: number) => 1 << (key - 0xe0);
 

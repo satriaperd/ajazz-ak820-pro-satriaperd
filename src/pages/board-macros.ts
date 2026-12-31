@@ -1,3 +1,9 @@
+/**
+ * The macro page for our own firmware: make, record and edit macros, and put them on keys.
+ *
+ * Macros are stored in the keyboard (protocol/board-macros.ts) and wait for Save like everything else. Which key runs
+ * a macro is part of the key functions, so putting one on a key goes through the draft of pages/remap.ts.
+ */
 import type { App, Draft, PageView } from '../app.ts';
 import {
   type Action, bankUsed, type BoardMacro, duration, fromRecording, isMacroKey, MACRO_NAME, MACRO_ROOM, MACRO_SLOTS, macroName, MAX_WAIT,
@@ -18,17 +24,23 @@ import { load } from '../ui/storage.ts';
 import { icon } from '../ui/toast.ts';
 import type { KeyDraft, MacroNames } from './remap.ts';
 
+/** HID usages this file needs by name. */
 const CAPS_LOCK = 0x39;
 const ENTER = 0x28;
 const SPACE = 0x2c;
+/** What each way of running does, and the icon of each kind of step. */
 const HINTS = { once: 'playOnceHint', times: 'playTimesHint', toggle: 'playToggleHint', hold: 'playHoldHint' } as const satisfies Record<Play, TextKey>;
 const ICONS = { text: 'keys', tap: 'press', down: 'press', up: 'release', wait: 'clock' } as const satisfies Record<Action['do'], string>;
 
+/** The ready-made macros on the "New macro" page. */
 type Start = 'empty' | 'text' | 'copy' | 'shot' | 'app' | 'site' | 'emoji' | 'lock' | 'repeat';
+/** A whole number within limits; anything that isn't a number becomes the lowest. */
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, Math.round(value) || low));
+/** A copy that can be edited without touching what the keyboard has. */
 const copy = (macros: readonly BoardMacro[]) => structuredClone(macros) as BoardMacro[];
 /** What is worth storing: a text nobody typed yet is nothing. */
 const tidy = (macros: readonly BoardMacro[]) => copy(macros).map((m) => ({ ...m, name: macroName(m.name.trim()), actions: m.actions.filter((a) => a.do !== 'text' || a.text) }));
+/** Whether two sets would be stored alike. The order of the list doesn't matter, slots do. */
 const sameMacros = (a: readonly BoardMacro[], b: readonly BoardMacro[]) => {
   const plain = (list: readonly BoardMacro[]) => JSON.stringify(tidy(list).sort((x, y) => x.slot - y.slot)
     .map((m) => [m.slot, m.name, m.play, m.times, m.pace, m.pause, m.actions.map((x) => [x.do, 'text' in x ? x.text : '', 'mods' in x ? x.mods : 0, 'key' in x ? x.key : 0, 'ms' in x ? x.ms : 0])]));
@@ -42,8 +54,10 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
   let stored: BoardMacro[] | null = null;
   let macros: BoardMacro[] = [];
   let current: BoardMacro | null = null;
+  /** Whether the ready-made macros are shown instead of the editor. */
   let choosing = false;
   let recording: { events: Pressed[] } | null = null;
+  /** Changes with every look and save, so a late answer is dropped. */
   let round = 0;
   /** Grows when steps come, go or move; typing in one doesn't rebuild the list under the user's fingers. */
   let shape = 0;
@@ -58,13 +72,16 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
   const about = $<HTMLDetailsElement>('bm-about');
   name.maxLength = MACRO_NAME;
 
+  /** Whether the macros of the connected keyboard are here. */
   const ready = () => stored !== null && owner !== null && owner === app.board;
   const changed = () => stored !== null && !sameMacros(stored, macros);
   const nameOf = (macro: BoardMacro) => macro.name.trim() || app.t('macroUnnamed');
+  /** Milliseconds as seconds, written the way the language does. */
   const seconds = (ms: number) => (ms / 1000).toLocaleString(document.documentElement.lang, { maximumFractionDigits: ms < 1000 ? 2 : 1 });
 
   /* Reading */
 
+  /** Reads the macros from the keyboard. Unsaved changes stay. */
   async function read() {
     const board = app.board;
     const mine = ++round;
@@ -93,7 +110,9 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
 
   /* Keys */
 
+  /** A place a macro can sit: a key or the knob, on one layer. */
   interface Spot { layer: number; at: KeyChange['at']; label: string }
+  /** The first layer of the side the keyboard's switch is on, the layer the page shows, and a place in words. */
   const side = () => (app.board?.system === 'windows' ? 0 : 2);
   const layer = () => side() + (checked('bm-layer') === 'base' ? 0 : 1);
   const label = (key: string, on: number) => (on % 2 ? `Fn + ${key}` : key) + (on - (on % 2) === side() ? '' : ` (${on < 2 ? 'Windows' : 'Mac'})`);
@@ -109,6 +128,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     ].filter((spot) => macroSlot(codeAt(wiring, spot.layer, spot.at)) === slot));
   }
 
+  /** Where the browser remembers what a key did before. */
   const memoryOf = (spot: KeyChange | Spot) => `macroBefore:${spot.layer}:${spot.at}`;
   /** What the key did before it got a macro; as printed when this browser doesn't know. */
   function before(spot: Spot): number {
@@ -116,8 +136,10 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     if (Number.isInteger(kept) && kept >= 0 && kept <= 0xffff && macroSlot(kept) === null) return kept;
     return spot.layer % 2 ? SAME : (KEYS.find((key) => MATRIX.get(key.index) === spot.at)?.usage ?? 0);
   }
+  /** Takes the macro off these places. */
   const release = (spots: readonly Spot[]) => keys().change(spots.map((spot) => ({ layer: spot.layer, at: spot.at, code: before(spot) })));
 
+  /** Clicking a key puts the macro on it, or takes it off again. */
   const map = new KeyboardMap($('bm-keys'), (key) => {
     const wiring = keys().wiring();
     if (!wiring || !current) return;
@@ -146,6 +168,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
 
   /* Macros */
 
+  /** Shows a macro in the editor. */
   function open(macro: BoardMacro | null) {
     stopRecording();
     current = macro;
@@ -174,6 +197,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
   }
   const add = (...actions: Action[]) => edit((macro) => macro.actions.push(...actions));
 
+  /** The name and steps of a ready-made macro, with the shortcuts of the system in use. */
   function starter(kind: Start): Pick<BoardMacro, 'name' | 'actions'> & Partial<BoardMacro> {
     const mac = side() === 2;
     /** Command on a Mac, Control elsewhere. */
@@ -200,6 +224,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     }
   }
 
+  /** Adds a macro in the first free slot. */
   function create(kind: Start) {
     const slot = Array.from({ length: MACRO_SLOTS }, (_, i) => i).find((i) => !macros.some((m) => m.slot === i));
     if (slot === undefined) {
@@ -221,6 +246,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     name.select();
   }
 
+  /** Deletes the macro and frees its keys, with a way to undo both. */
   function remove() {
     if (!current) return;
     const removed = current;
@@ -247,6 +273,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
 
   const keepsTiming = () => $<HTMLInputElement>('bm-timing').checked;
 
+  /** Ends the recording and adds what was typed to the macro. */
   function stopRecording() {
     if (!recording) return;
     const { events } = recording;
@@ -260,6 +287,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     app.render();
   }
 
+  /** Takes key presses while recording. */
   function onKey(event: KeyboardEvent) {
     if (!recording) return;
     // Everything typed belongs to the macro, not to the page.
@@ -292,6 +320,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
   addEventListener('keyup', onKey, true);
   addEventListener('blur', stopRecording);
 
+  /** Shows what was recorded so far. */
   function drawRecording() {
     if (!recording) return;
     const actions = fromRecording(recording.events, false, PACES.normal);
@@ -301,12 +330,14 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
   /* Drawing */
 
 
+  /** The name of a key in a step. */
   function keyLabel(key: number) {
     const media = MEDIA_KEYS.find(([code]) => code === key);
     if (media) return app.t(media[1]);
     return TYPING_KEYS.flatMap((group) => group.keys).find(([code]) => code === key)?.[1] ?? `#${key}`;
   }
   const symbols = (mods: number) => MODS.filter((m) => (mods | (mods >> 4)) & m.bit).map((m) => m.symbol).join('');
+  /** A step as a short text, for the recording and for screen readers. */
   function inWords(action: Action): string {
     switch (action.do) {
       case 'text': return `“${action.text}”`;
@@ -317,6 +348,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     }
   }
 
+  /** The list of macros on the left. */
   function drawList() {
     list.replaceChildren(...macros.map((macro) => {
       const item = document.createElement('button');
@@ -336,6 +368,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
   /** The keys a macro can press, built once per language and cloned for each step. */
   let keyList: HTMLOptGroupElement[] = [];
   let keyListLanguage = '';
+  /** The menu of keys, built once per language. */
   function options() {
     const now = app.t('grpLetters') + app.t('mPlay');
     if (keyListLanguage !== now) {
@@ -351,6 +384,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     return keyList.map((el) => el.cloneNode(true));
   }
 
+  /** A small button with only an icon; its text is for screen readers and the tooltip. */
   const small = (symbol: string, text: string, run: () => void, disabled = false) => {
     const button = document.createElement('button');
     button.type = 'button';
@@ -362,6 +396,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     return button;
   };
 
+  /** The controls for editing one step. */
   function control(action: Action): HTMLElement[] {
     switch (action.do) {
       case 'text': {
@@ -436,6 +471,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
 
   const NAMES = { text: 'stepText', tap: 'stepTap', wait: 'stepWait', down: 'stepDown', up: 'stepUp' } as const satisfies Record<Action['do'], TextKey>;
   let drawn = '';
+  /** The list of steps. Only built again when `shape` or the language changed. */
   function drawSteps() {
     const actions = current?.actions ?? [];
     const now = `${shape}|${document.documentElement.lang}`;
@@ -465,6 +501,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     stepList.scrollTop = scrolled;
   }
 
+  /** Colours the keys that run this macro on the drawn keyboard. */
   function drawKeys(busy: boolean) {
     const wiring = keys().wiring();
     const withFn = layer() % 2 === 1;
@@ -543,6 +580,7 @@ export function boardMacrosPage(app: App, keys: () => KeyDraft): { view: PageVie
     },
   };
 
+  /** The page as main.ts sees it. */
   const view: PageView = {
     render() {
       const known = ready();

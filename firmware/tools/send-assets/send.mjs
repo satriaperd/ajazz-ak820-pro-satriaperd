@@ -1,10 +1,10 @@
 // node send.mjs          check only: chip, asset area, current checksum
 // node send.mjs --write  erase and write the Jackrabbit 0.7.0 assets, then verify
-// Add --theme for our own home screen's file: the same 0.7.0 assets with ours after them
+// Add --theme for our own file: the 0.7.0 assets with our boot picture in place of Jackrabbit's, and our home screen after them
 import { createHash } from 'node:crypto'; import { readFileSync } from 'node:fs'; import HID from 'node-hid';
 import { ASSET_BASE, AssetSender, crc32 } from './protocol.mjs';
 const [path, SHA] = process.argv.includes('--theme')
-  ? ['../../theme/flash_assets-tema.bin', 'ffd3401c2d09b5f187eadaa38e4341a1c3843f82a4cd5e1e4eaf08fd4f13dc2a']
+  ? ['../../theme/flash_assets-theme.bin', '16fe937eede7723162d6ffb96f98586436a905f6b2c2767a5f1f7d8b4078bcac']
   : ['../../jackrabbit-0.7.0/flash_assets.bin', '2f190db2904e89375b3d02a1edc7aa8b169ff3f482b44a134aa5f0145cde5650'];
 const bytes = readFileSync(new URL(path, import.meta.url));
 if (createHash('sha256').update(bytes).digest('hex') !== SHA) throw new Error(`${path} is not the expected file`);

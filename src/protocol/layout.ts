@@ -16,6 +16,7 @@ export interface KeySpec {
   fnLocked: boolean;
 }
 
+/** Size of the drawn keyboard, and the height of one key, in key widths. */
 export const LAYOUT_WIDTH = 16.41;
 export const LAYOUT_HEIGHT = 6.51;
 export const KEY_HEIGHT = 1.005;
@@ -24,6 +25,7 @@ export const FN_INDEX = 96;
 
 type Row = [index: number, label: string, usage: number, x: number, y: number, w: number, fnLocked?: true];
 
+/** Every key from the top left to the bottom right. */
 const rows: Row[] = [
   [1, 'Esc', 0x29, 0, 0, 1.005, true],
   [2, 'F1', 0x3a, 1.217, 0, 1.005],
@@ -108,6 +110,7 @@ const rows: Row[] = [
   [102, '→', 0x4f, 15.185, 5.503, 1.005],
 ];
 
+/** The same as objects. Their order is also the order of the lights in our own firmware. */
 export const KEYS: readonly KeySpec[] = rows.map(([index, label, usage, x, y, w, fnLocked = false]) => ({
   index, label, usage, x, y, w, fnLocked,
 }));

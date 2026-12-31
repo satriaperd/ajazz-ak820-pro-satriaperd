@@ -1,9 +1,10 @@
-// Membaca semua setelan keyboard (Jackrabbit dan turunannya) ke file JSON. Tidak menulis apa pun ke keyboard.
-//   node cadangan.mjs <file.json>
+// Reads all settings of a keyboard with Jackrabbit or our own firmware into a JSON file. Writes nothing to the keyboard.
+// Use it before installing firmware, which can clear them; restore.mjs puts them back.
+//   node backup.mjs <file.json>
 import HID from 'node-hid';
 import { writeFileSync } from 'node:fs';
 const out = process.argv[2];
-if (!out) throw new Error('Pakai: node cadangan.mjs <file.json>');
+if (!out) throw new Error('usage: node backup.mjs <file.json>');
 const found = HID.devices(0x0c45, 0x8009).filter((d) => d.usagePage === 0xff60 && d.usage === 0x61);
 if (found.length !== 1) throw new Error(`Expected one keyboard with Jackrabbit, found ${found.length}`);
 const dev = await HID.HIDAsync.open(found[0].path);
@@ -38,5 +39,5 @@ try {
     macros: hex(await buffer(0x0e, macroSize)), live: hex((await ask(4, 7, 0x13, 0x10, 4, 1)).slice(4, 31)), info: hex(info), profiles,
   };
   writeFileSync(out, JSON.stringify(data, null, 1) + '\n');
-  console.log({ ...data, keymap: `${data.keymap.length / 2} byte`, macros: [...new Set(data.macros)].join('') });
+  console.log({ ...data, keymap: `${data.keymap.length / 2} bytes`, macros: [...new Set(data.macros)].join('') });
 } finally { await dev.close(); }

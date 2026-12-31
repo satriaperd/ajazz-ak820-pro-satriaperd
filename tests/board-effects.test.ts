@@ -1,3 +1,4 @@
+/** The drawn lights: the preview must show the pictures the firmware draws. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EFFECTS, FIRST_EFFECTS, Jackrabbit, MERGED } from '../src/protocol/jackrabbit.ts';
@@ -8,7 +9,7 @@ import { LED_X, LED_Y, MODS } from '../src/ui/board-effects-tables.ts';
 import { KEYS } from '../src/protocol/layout.ts';
 import { FakeJackrabbit } from './fake-jackrabbit.ts';
 
-/** Checksums of 200 pictures, taken when firmware/theme/tes_led.mjs found every picture equal to the firmware's. */
+/** Checksums of 200 pictures, taken when firmware/theme/test_led.mjs found every picture equal to the firmware's. */
 const PICTURES: Record<string, readonly (readonly [effect: number, sum: number])[]> = {
   before: [
     [1, 0xe40b9cdb], [2, 0xd3d9e817], [3, 0x2e2c7462], [22, 0x8c87948c], [4, 0x1da37cc6], [5, 0x0e39e82b],

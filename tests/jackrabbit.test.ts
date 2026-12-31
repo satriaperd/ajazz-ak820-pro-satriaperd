@@ -1,3 +1,4 @@
+/** The protocol of Jackrabbit and our own firmware: settings, profiles, clock, keys and errors. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoardError, cleanName, codeAt, crc8, isFnCode, Jackrabbit, type KeyChange, KNOB, MATRIX, NotJackrabbit, parseBattery, parseSettings, resetCause } from '../src/protocol/jackrabbit.ts';
@@ -61,21 +62,21 @@ test('other firmware is refused before anything is changed', async () => {
 test('profiles can be added, named, used, replaced and deleted', async () => {
   const { fake, board } = await start();
   assert.deepEqual(await board.profiles(), []);
-  await board.addProfile('Kerja');
+  await board.addProfile('Work');
   await board.set('screen', 10);
   await board.addProfile('');
   let [work, plain] = await board.profiles();
-  assert.deepEqual([work!.name, work!.active, plain!.name, plain!.active], ['Kerja', false, '', true]);
+  assert.deepEqual([work!.name, work!.active, plain!.name, plain!.active], ['Work', false, '', true]);
   await board.loadProfile(work!);
   assert.equal((await board.settings()).screen, 61);
-  await board.renameProfile(plain!, 'Malam');
+  await board.renameProfile(plain!, 'Night');
   await assert.rejects(board.deleteProfile(plain!), problem('changed'), 'the slot changed since it was read');
   [work, plain] = await board.profiles();
-  assert.equal(plain!.name, 'Malam');
+  assert.equal(plain!.name, 'Night');
   await board.set('screen', 20);
   await board.overwriteProfile(work!);
   [work] = await board.profiles();
-  assert.equal(work!.name, 'Kerja');
+  assert.equal(work!.name, 'Work');
   await board.deleteProfile(plain!);
   assert.equal((await board.profiles()).length, 1);
   for (let i = 0; i < 6; i++) await board.addProfile(`P${i}`);
@@ -93,7 +94,7 @@ test('a profile is not saved twice when the answer is lost', async () => {
 });
 
 test('profile names fit the keyboard font', () => {
-  assert.equal(cleanName('  Café ☕ malam hari  '), 'Caf  malam h');
+  assert.equal(cleanName('  Café ☕ night mode  '), 'Caf  night m');
 });
 
 test('the clock is sent as the documented bytes', async () => {

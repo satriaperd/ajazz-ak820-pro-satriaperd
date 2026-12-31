@@ -1,3 +1,4 @@
+/** Macros for the stock firmware: the block of memory they are sent as. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isMacroStep, MACRO_MEMORY, macroBlock, macroSize, type MacroStep, releaseHeld, removeStep, tapSteps, textSteps } from '../src/protocol/macros.ts';

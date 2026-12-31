@@ -1,10 +1,11 @@
-// Pengirim lagu yang asli (dongle.mjs, lagu-paket.mjs) lawan penerima firmware yang asli (raw81.c, display_set_title).
-//   node tes_dongle.mjs <folder keyboard> <folder sementara>
+// The real song sender (dongle.mjs, song-packets.mjs) against the firmware's real receiver (raw81.c, display_set_title).
+//   node test_dongle.mjs <keyboard folder> <temporary folder>     (test.sh does this)
 import assert from 'node:assert/strict'; import { execFileSync } from 'node:child_process'; import { readFileSync, writeFileSync } from 'node:fs';
 import { DongleLink, receipt, STATUS, wrap } from '../tools/send-assets/dongle.mjs';
-import { DONGLE_PART, linePackets, plain, playbackPacket, stopPackets, titlePackets } from '../tools/send-assets/lagu-paket.mjs';
+import { DONGLE_PART, linePackets, plain, playbackPacket, stopPackets, titlePackets } from '../tools/send-assets/song-packets.mjs';
 const [kb, tmp] = process.argv.slice(2);
 const display = readFileSync(`${kb}/graphics/display.c`, 'utf8');
+/** The real source from text a up to text b. */
 const cut = (a, b) => { const i = display.indexOf(a); assert.ok(i >= 0); return display.slice(i, display.indexOf(b, i)); };
 writeFileSync(`${tmp}/dongle.c`, `#include <stdio.h>
 #include <string.h>
@@ -37,9 +38,9 @@ const run = (frames) => execFileSync(`${tmp}/dongle`, { input: frames.map((f) =>
   const [r, inner] = l.split(' '); return { got: receipt(Buffer.from(r, 'hex')), inner, title: l.slice(65 + 52 + 1) };
 });
 
-// Judul acak, dikirim seperti program aslinya.
+// Random titles, sent the way the real program does.
 const frames = [], want = [];
-const link = new DongleLink({ write: (f) => frames.push(f), read: () => { // dijawab "diterima" supaya pengirim maju
+const link = new DongleLink({ write: (f) => frames.push(f), read: () => { // answers "received", so the sender moves on
   const f = frames.at(-1), out = new Uint8Array(32); out.set([0xc7, f[1], f[2], f[3]]); return sign(out); }, wait() {} });
 function sign(out) { let c = 0xffff; for (const b of out.subarray(0, 9)) { c ^= b << 8; for (let i = 0; i < 8; i++) c = (c & 0x8000 ? (c << 1) ^ 0x1021 : c << 1) & 0xffff; } out[9] = c >> 8; out[10] = c & 255; return out; }
 const push = (p, title) => { assert.equal(link.send(p), true); want.push([p, title]); };
@@ -58,9 +59,9 @@ back.forEach((b, i) => {
 });
 assert.ok(frames.every((f) => ![0x5a, 0x5b, 0x5c, 0x61].some((bad) => f.includes(bad))));
 
-// Yang tidak boleh lewat, nomor lama, sesi lain, dan paket rusak ditolak.
+// Commands that aren't allowed, old numbers, another session and damaged packets are refused.
 const cmd = (...b) => { const p = new Uint8Array(32); p.set(b); return p; }, ok = playbackPacket(1, 2);
 const bent = wrap(ok, 9, 14); bent[20] ^= 1;
 assert.deepEqual(run([wrap(ok, 9, 10), wrap(cmd(7, 0x12, 6), 9, 11), wrap(cmd(7, 0x13, 0x10, 9, 1, 0), 9, 12), wrap(ok, 9, 10), wrap(ok, 8, 13), bent]).map((b) => b.got.status),
   [STATUS.ok, STATUS.forbidden, STATUS.forbidden, STATUS.stale, STATUS.busy, STATUS.badCrc]);
-console.log(`dongle: ${frames.length} paket diterima firmware, judul utuh`);
+console.log(`dongle: ${frames.length} packets received by the firmware, titles whole`);

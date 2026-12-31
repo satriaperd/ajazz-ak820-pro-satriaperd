@@ -1,9 +1,9 @@
 // Reads screen memory without changing it. The firmware only answers with checksums, but a CRC32 of four bytes can be
 // turned back into those four bytes, so it takes one question per four bytes: about 25 seconds per 32 KB.
-// node baca-layar.mjs <address, hex> <length, hex> <file>
+// node read-screen.mjs <address, hex> <length, hex> <file>
 import { writeFileSync } from 'node:fs'; import HID from 'node-hid'; import { crc32 } from './protocol.mjs';
 const [address, length, file] = [parseInt(process.argv[2], 16), parseInt(process.argv[3], 16), process.argv[4]];
-if (!(address >= 0 && length > 0 && length % 4 === 0 && address + length <= 0x1000000 && file)) throw new Error('usage: node baca-layar.mjs <address> <length> <file>');
+if (!(address >= 0 && length > 0 && length % 4 === 0 && address + length <= 0x1000000 && file)) throw new Error('usage: node read-screen.mjs <address> <length> <file>');
 const found = HID.devices(0x0c45, 0x8009).filter((d) => d.usagePage === 0xff60 && d.usage === 0x61);
 if (found.length !== 1) throw new Error(`Expected one keyboard with Jackrabbit, found ${found.length}`);
 const hid = new HID.HID(found[0].path, { nonExclusive: true });

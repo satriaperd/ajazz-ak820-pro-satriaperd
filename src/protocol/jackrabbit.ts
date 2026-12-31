@@ -10,6 +10,7 @@ import {
   crc32, FLASH, GIF_SLOTS, type Gif, gifHeader, headerAt, pictureAt, SECTOR, type StoredGif, STREAM_BYTES, streamInto,
 } from './screen-memory.ts';
 
+/** Every raw HID report is this long, in both directions. */
 export const RAW_REPORT_SIZE = 32;
 
 /** What this file needs from a USB connection. WebHID implements it in the app. */
@@ -25,8 +26,13 @@ export interface RawTransport {
 /** Another QMK firmware, or a Jackrabbit too old for these settings. */
 export class NotJackrabbit extends Error {}
 
+/**
+ * Why a request failed, so the page can say something useful:
+ * no answer, still busy, not allowed, the profile changed meanwhile, no free slot, a wrong checksum, stopped by the user.
+ */
 export type BoardProblem = 'silent' | 'busy' | 'refused' | 'changed' | 'full' | 'damaged' | 'stopped';
 
+/** A request the keyboard didn't carry out. `detail` is for the console only. */
 export class BoardError extends Error {
   readonly problem: BoardProblem;
   constructor(problem: BoardProblem, detail: string) {
@@ -52,8 +58,10 @@ const MAX: Settings = {
   lights: 1, effect: 22, hue: 255, saturation: 255, brightness: 255, speed: 255, screen: 100, locks: 100, charging: 100,
   clock: 5, music: 3, readout: 4, font: 2, power: 3, orientation: 2, date: 1,
 };
+/** Lowest value of the settings that don't start at 0. */
 const MIN: Partial<Settings> = { effect: 1, readout: 1, orientation: 1 };
 
+/** Whether a name, such as one written in the HTML, is a setting. */
 export const isField = (name: string): name is Field => Object.hasOwn(FIELDS, name);
 
 /** The effects of our own firmware, by the firmware's stable ids, in its menu order. */
@@ -63,7 +71,9 @@ export const MERGED: ReadonlySet<number> = new Set([18, 11]);
 /** What 0.7.0 has, and ours had before it could say which. */
 export const FIRST_EFFECTS: readonly number[] = [1, 2, 4, 5, 6, 9, 10, 13, 11, 12];
 
+/** VIA's "set a value" command; the byte after it says which part of the firmware it is for. */
 const SET = 0x07;
+/** The parts: the clock, the counters and profiles, and in screen-memory.ts the screen's memory (FLASH). */
 const CLOCK = 0x10;
 /** Commands of the screen memory, and the status that means "ask again for the rest". */
 const [ERASE, WRITE_BEGIN, WRITE_DATA, WRITE_END, CRC, UNLOCK, CRC_NEXT, ERASE_BLOCK, GIF_INFO, PROGRESS, MACRO_INFO, MACRO_READ, EFFECT_LIST, LIGHT_OPTIONS] = [2, 3, 4, 5, 6, 8, 9, 11, 12, 13, 14, 15, 16, 17] as const;
@@ -71,34 +81,44 @@ const MORE = 4;
 /** Asking again is the pause: an answer takes a few milliseconds, and browsers slow timers of hidden pages down. */
 const FLASH_TRIES = 1500;
 const HEALTH = 0x13;
+// Settings and profiles are a group of commands inside HEALTH.
 const PROFILES = 0x10;
+/** VIA's own commands for the key map. */
 const GET_KEY = 0x04;
 const SET_KEY = 0x05;
 const GET_KEYMAP = 0x12;
 const GET_KNOB = 0x14;
 const SET_KNOB = 0x15;
+/** The first byte of an answer to a command the firmware doesn't know. */
 const UNHANDLED = 0xff;
 
+/** How long to wait for an answer, and how often and how far apart to ask again while the keyboard is busy. */
 const REPLY_MS = 700;
 const BUSY_PAUSE_MS = 120;
 const BUSY_TRIES = 12;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Numbers inside a report: 16 and 32 bits are read low byte first, memory addresses are written high byte first. */
 const u16 = (d: Uint8Array, at: number) => d[at]! | (d[at + 1]! << 8);
 const u32 = (d: Uint8Array, at: number) => (u16(d, at) | (u16(d, at + 2) << 16)) >>> 0;
 const u24 = (n: number) => [(n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff];
+/** The firmware sends all ones for "I don't know". */
 const known = (value: number) => (value === 0xffff ? null : value);
 
 /* Profiles: a block of 218 bytes with a magic byte, the active slots and eight 27-byte records. */
 
+/** Sizes in bytes; a block is read PAGE bytes at a time. */
 const RECORD = 27;
 const BLOCK = 218;
 const PAGE = 26;
 const BLOCK_MAGIC = 0xa4;
+/** How many profiles the keyboard keeps, and how long a name may be. */
 export const PROFILE_SLOTS = 7;
 export const PROFILE_NAME = 12;
+/** Instead of a slot number: "any free one". */
 const FIRST_FREE = 0xff;
 
+/** A set of settings saved in the keyboard. */
 export interface Profile {
   slot: number;
   /** Empty when the user never named it. */
@@ -108,6 +128,7 @@ export interface Profile {
   crc: number;
 }
 
+/** The checksum of a settings record (polynomial 0x07, starting at 0xff). */
 export function crc8(bytes: Uint8Array): number {
   let crc = 0xff;
   for (const byte of bytes) {
@@ -117,6 +138,7 @@ export function crc8(bytes: Uint8Array): number {
   return crc;
 }
 
+/** Whether a record has the known version and an intact checksum. */
 const recordOk = (record: Uint8Array) => record[0] === 0x01 && crc8(record.subarray(1, 26)) === record[26];
 
 /** `panel` is the orientation in use, for a record that only says "the build's own". */
@@ -171,9 +193,11 @@ const RELEASES: Record<number, [version: string, panel: 'daily' | 'fpb']> = {
   0xc444ffde: ['0.7.0', 'daily'], 0x45d6b4b7: ['0.7.0', 'fpb'],
 };
 
+/** Where the keyboard gets its power, in the firmware's own order. */
 export type Supply = 'unknown' | 'battery' | 'charging' | 'full' | 'usb';
 const SUPPLIES: Supply[] = ['unknown', 'battery', 'charging', 'full', 'usb'];
 
+/** The battery as the keyboard measures it. */
 export interface Battery {
   supply: Supply;
   /** Percent, or null while the keyboard can't tell (usually while charging). */
@@ -187,8 +211,10 @@ export interface Battery {
   uptimeMs: number;
 }
 
+/** Why the keyboard last restarted. */
 export type ResetCause = 'power' | 'external' | 'brownout' | 'watchdog' | 'software' | 'unknown';
 
+/** Everything the "Specifications" window shows. */
 export interface BoardInfo {
   version: string | null;
   panel: 'daily' | 'fpb' | null;
@@ -203,6 +229,7 @@ export interface BoardInfo {
   battery: Battery;
 }
 
+/** Puts the battery together from three answers: connection, power and vitals. */
 export function parseBattery(conn: Uint8Array, power: Uint8Array, vitals: Uint8Array): Battery {
   const level = known(u16(power, 7));
   return {
@@ -230,9 +257,11 @@ export interface Link {
   via: 'usb' | 'wireless';
   state: 'idle' | 'linking' | 'pairing' | 'linked' | 'rejected';
 }
+/** The states of the wireless link, by the number the firmware sends. */
 const LINK_STATES: Link['state'][] = ['idle', 'linking', 'pairing', 'linked', 'rejected'];
 
 /** The counters behind the keyboard's own Health page. */
+/** The counters on the diagnostics page. */
 export interface Health {
   keyPresses: number;
   /** The longest the keyboard was too busy to look at its keys, and how often that took 25 ms or more. */
@@ -245,6 +274,7 @@ export interface Health {
 
 /* The key matrix, for finding out which key sends what. */
 
+/** Size of the grid the keys are wired in. Not every place has a key. */
 export const MATRIX_COLS = 15;
 const MATRIX_ROWS = 6;
 /** Pressing the knob is a key too, but it isn't in the list of keys. */
@@ -261,6 +291,7 @@ export const MATRIX: ReadonlyMap<number, number> = new Map([
   [KNOB, 14],
 ]);
 
+/** What the keys do on one side of the Win/Mac switch. */
 export interface Keymap {
   /** Key codes of the side in use (Windows or Mac), by place in the matrix. */
   base: number[];
@@ -275,28 +306,36 @@ export interface Wiring {
   /** Turning the knob, by layer. */
   knob: { left: number; right: number }[];
 }
+/** How many layers a Wiring has. */
 export const LAYERS = 4;
+/** One key, or one direction of the knob, that gets a new code on one layer. */
 export interface KeyChange {
   layer: number;
   /** A place in the matrix, or a direction of the knob. */
   at: number | 'left' | 'right';
   code: number;
 }
+/** The code stored for a key or a direction of the knob. */
 export const codeAt = (wiring: Wiring, layer: number, at: KeyChange['at']): number =>
   typeof at === 'number' ? wiring.layers[layer]![at]! : wiring.knob[layer]![at];
 
+/** QMK's key code for restarting into install (bootloader) mode. */
 const INSTALL_MODE = 0x7c00;
 /** Fn and the way into install mode: without them the keyboard's menu or its recovery would be out of reach. */
 export const isLockedCode = (code: number) => isFnCode(code) || code === INSTALL_MODE;
 
 /* Caps Lock: Jackrabbit ships it as a second Fn key. */
 
+/** What Caps Lock does: lock capitals, act as Fn, or something the user chose elsewhere. */
 export type CapsRole = 'caps' | 'fn' | 'other';
+/** Caps Lock is the first key of the fourth row; the other number is the code of a normal Caps Lock. */
 const CAPS_ROW = 3;
 const CAPS_KEY = 0x0039;
 /** Base layer, then the Fn layer it opens, for Windows and Mac. */
 const LAYER_PAIRS = [[0, 1], [2, 3]] as const;
+/** QMK's code for "open this layer while held", which is what Fn is. */
 const momentary = (layer: number) => 0x5220 | layer;
+/** Caps Lock's place in the matrix. */
 export const CAPS_LOCK = CAPS_ROW * MATRIX_COLS;
 /** 'other' when the two systems differ or someone mapped the key to something else. */
 export function capsRoleOf(codeOn: (layer: number) => number): CapsRole {
@@ -309,9 +348,14 @@ export function capsRoleOf(codeOn: (layer: number) => number): CapsRole {
 /** Whether a key code opens another layer while held, as Fn does. */
 export const isFnCode = (code: number) => code >= 0x5220 && code < 0x5240;
 
+/**
+ * A connected keyboard with Jackrabbit or our own firmware.
+ * Requests run one after another (see #exclusive), so pages can call these methods without waiting for each other.
+ */
 export class Jackrabbit {
   readonly #transport: RawTransport;
   #queue: Promise<unknown> = Promise.resolve();
+  /** The screen orientation in use, for records that only say "the build's own". */
   #panel = 1;
   /** Which profile set the Win/Mac switch selects: 1 Windows, 2 Mac, 0 not read yet. */
   #side = 0;
@@ -341,6 +385,7 @@ export class Jackrabbit {
     return board;
   }
 
+  /** The settings in use right now, saved in a profile or not. */
   settings(): Promise<Settings> {
     return this.#exclusive(async () => {
       this.#remember(await this.#need([SET, HEALTH, PROFILES, 7]));
@@ -360,6 +405,7 @@ export class Jackrabbit {
     });
   }
 
+  /** The saved profiles, in the order of their slots. */
   profiles(): Promise<Profile[]> {
     return this.#exclusive(async () => {
       this.#remember(await this.#need([SET, HEALTH, PROFILES, 7]));
@@ -373,6 +419,7 @@ export class Jackrabbit {
     });
   }
 
+  /** Makes a saved profile the one in use. */
   loadProfile({ slot }: Profile): Promise<void> {
     return this.#exclusive(async () => {
       await this.#untilReady(async () => (await this.#need([SET, HEALTH, PROFILES, 10, slot, this.#side]))[5]!, 'load');
@@ -386,6 +433,7 @@ export class Jackrabbit {
       if (cleanName(name)) await this.#writeProfile(2, slot, name, null);
     });
   }
+  /** Puts the settings in use into an existing profile. */
   async overwriteProfile(profile: Profile): Promise<void> {
     await this.#exclusive(() => this.#writeProfile(1, profile.slot, '', profile.crc));
   }
@@ -419,11 +467,13 @@ export class Jackrabbit {
     });
   }
 
+  /** Charge, voltage and power source. */
   battery(): Promise<Battery> {
     return this.#exclusive(async () =>
       parseBattery(await this.#need([SET, HEALTH, 0x02]), await this.#need([SET, HEALTH, 0x0f]), await this.#need([SET, HEALTH, 0x09])));
   }
 
+  /** Cable or wireless, and how the wireless link is doing. */
   link(): Promise<Link> {
     return this.#exclusive(async () => {
       const conn = await this.#need([SET, HEALTH, 0x02]);
@@ -431,6 +481,7 @@ export class Jackrabbit {
     });
   }
 
+  /** The counters, from two pages of the health report and the vitals. */
   health(): Promise<Health> {
     return this.#exclusive(async () => {
       const [first, second] = [await this.#need([SET, HEALTH, 0x01]), await this.#need([SET, HEALTH, 0x04])];
@@ -452,6 +503,7 @@ export class Jackrabbit {
     return this.#exclusive(async () => u16(await this.#need([SET, HEALTH, 0x04]), 28));
   }
 
+  /** What the keys do on the side the Win/Mac switch is on. The key test compares presses with this. */
   keymap(): Promise<Keymap> {
     return this.#exclusive(async () => {
       this.#remember(await this.#need([SET, HEALTH, PROFILES, 7]));
@@ -460,6 +512,7 @@ export class Jackrabbit {
     });
   }
 
+  /** Every key on every layer, and the knob. The "Key functions" page works on this. */
   wiring(): Promise<Wiring> {
     return this.#exclusive(async () => {
       this.#remember(await this.#need([SET, HEALTH, PROFILES, 7]));
@@ -493,14 +546,17 @@ export class Jackrabbit {
     });
   }
 
+  /** How the firmware names a key (layer, row, column) or a direction of the knob (layer, knob 0, direction). */
   #place(layer: number, at: KeyChange['at']): [number, number, number] {
     return typeof at === 'number' ? [layer, Math.floor(at / MATRIX_COLS), at % MATRIX_COLS] : [layer, 0, at === 'right' ? 1 : 0];
   }
+  /** The code one key or knob direction has now. */
   async #read(layer: number, at: KeyChange['at']): Promise<number> {
     const reply = await this.#need([typeof at === 'number' ? GET_KEY : GET_KNOB, ...this.#place(layer, at)]);
     return (reply[4]! << 8) | reply[5]!;
   }
 
+  /** A whole layer at once, 28 bytes per answer, which is far quicker than key by key. */
   async #layer(layer: number): Promise<number[]> {
     const size = MATRIX_ROWS * MATRIX_COLS * 2;
     const bytes = new Uint8Array(size);
@@ -513,6 +569,7 @@ export class Jackrabbit {
     return Array.from({ length: size / 2 }, (_, i) => (bytes[i * 2]! << 8) | bytes[i * 2 + 1]!);
   }
 
+  /** Asks for everything the "Specifications" window shows. */
   info(): Promise<BoardInfo> {
     return this.#exclusive(async () => {
       const health = await this.#need([SET, HEALTH, 0x01]);
@@ -541,6 +598,7 @@ export class Jackrabbit {
     });
   }
 
+  /** What Caps Lock does now. */
   capsRole(): Promise<CapsRole> {
     return this.#exclusive(async () => {
       const codes = new Map<number, number>();
@@ -549,6 +607,7 @@ export class Jackrabbit {
     });
   }
 
+  /** Changes Caps Lock on both sides of the Win/Mac switch, and reads each back. */
   setCapsRole(role: 'caps' | 'fn'): Promise<void> {
     return this.#exclusive(async () => {
       for (const [base, fn] of LAYER_PAIRS) {
@@ -559,6 +618,7 @@ export class Jackrabbit {
     });
   }
 
+  /** The code Caps Lock has on a layer. */
   async #key(layer: number): Promise<number> {
     const reply = await this.#need([GET_KEY, layer, CAPS_ROW, 0]);
     return (reply[4]! << 8) | reply[5]!;
@@ -651,6 +711,7 @@ export class Jackrabbit {
     });
   }
 
+  /** Reads and checks the record of light options, once more if it arrived damaged. */
   async #lightOptions(): Promise<LightOptions | null> {
     // An answer that belongs to another program's question would hardly be a set of options.
     for (let tries = 0; tries < 2; tries++) {
@@ -711,6 +772,7 @@ export class Jackrabbit {
     });
   }
 
+  /** Which macro bank is in use, how often macros were saved, and how long they are. Null: this firmware has no macros. */
   async #macroInfo(): Promise<{ bank: number | null; seq: number; length: number } | null> {
     for (let i = 0; i < FLASH_TRIES; i++) {
       const reply = (await this.#ask([SET, FLASH, MACRO_INFO])) ?? (await this.#ask([SET, FLASH, MACRO_INFO]));
@@ -733,6 +795,7 @@ export class Jackrabbit {
     throw new BoardError('damaged', `picture at ${address.toString(16)}`);
   }
 
+  /** Writes any number of bytes: whole packets as a stream, then the few left over. */
   async #write(address: number, bytes: Uint8Array, onPart: (part: number) => Promise<void> = async () => {}) {
     const whole = bytes.length - (bytes.length % STREAM_BYTES);
     // A quarter at a time, so progress and a pulled cable show soon.
@@ -752,6 +815,7 @@ export class Jackrabbit {
     await this.#flash([WRITE_END], 'write');
   }
 
+  /** Lets the keyboard work out the checksum of what is really in its memory. Long pieces take several questions. */
   async #crc(address: number, length: number): Promise<number> {
     let reply = await this.#flash([CRC, ...u24(address), ...u24(length)], 'compare');
     while (reply[3] === MORE) reply = await this.#flash([CRC_NEXT], 'compare');
@@ -768,6 +832,7 @@ export class Jackrabbit {
     throw new BoardError('busy', what);
   }
 
+  /** Waits for the screen's memory to finish its last job. */
   async #untilFlashIdle(): Promise<Uint8Array> {
     let reply = await this.#need([SET, FLASH, 0x01]);
     for (let i = 0; i < BUSY_TRIES && reply[3] !== 0; i++) {
@@ -778,6 +843,7 @@ export class Jackrabbit {
     return reply;
   }
 
+  /** Keeps the two facts from the first answer that other requests need. */
   #remember(shape: Uint8Array) {
     this.#side = shape[9]!;
     this.#panel = shape[11] || 1;
@@ -812,6 +878,7 @@ export class Jackrabbit {
     throw new BoardError('busy', what);
   }
 
+  /** Asks and insists on an answer: silence is asked once more, and a command the firmware doesn't know is an error. */
   async #need(bytes: number[], repeat = true): Promise<Uint8Array> {
     const reply = (await this.#ask(bytes)) ?? (repeat ? await this.#ask(bytes) : null);
     if (!reply) throw new BoardError('silent', bytes.slice(0, 4).join(' '));
@@ -819,6 +886,7 @@ export class Jackrabbit {
     return reply;
   }
 
+  /** Sends one question and waits for its answer, or null when none came in time. */
   #ask(bytes: number[]): Promise<Uint8Array | null> {
     const report = new Uint8Array(RAW_REPORT_SIZE);
     report.set(bytes);

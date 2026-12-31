@@ -1,4 +1,7 @@
-// Menjalankan graphics/theme.c yang asli di komputer, dengan layar tiruan. Lihat tes.sh.
+// Runs the firmware's real graphics/theme.c on this computer, with a screen made of memory. Started by test.sh.
+//
+// theme.c only repaints what changed. The rule tested here: after any series of changes, the screen must look exactly
+// as if it had been painted from scratch. It also saves the sample pictures in result-home.png.
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,38 +58,38 @@ int main(int c, char **v) {
     assert(c == 3); FILE *f = fopen(v[1], "rb"); assert(f); blob_n = fread(blob, 1, sizeof blob, f); fclose(f);
     for (int i = 0; i < blob[5]; i++) { const uint8_t *e = blob + 8 + i * 16; flash_asset_t *a = &tab[tab_n++];
         a->id = e[0] | e[1] << 8; a->off = e[2] | e[3] << 8 | e[4] << 16; a->fmt = e[5]; a->w = e[6] | e[7] << 8; a->h = e[8] | e[9] << 8; a->cell_w = e[10]; a->cell_h = e[11]; a->first = e[12]; a->count = e[13]; }
-    tab_n = 12; assert(!theme_init()); tab_n = blob[5]; assert(theme_init());   // tanpa aset tema: tampilan Jackrabbit
+    tab_n = 12; assert(!theme_init()); tab_n = blob[5]; assert(theme_init());   // without our assets Jackrabbit's own screen is used
 
     theme_in_t t = {.mac = 1, .conn = THEME_CONN_WIRED, .charging = 1, .batt = 25, .h = 23, .m = 59, .s = 59, .day = 29, .month = 12, .year = 2026, .clock = THEME_CLOCK_SECONDS, .date = 1, .twelve = 1, .fn = 1, .caps = 1};
-    fresh(&t); save(v[2], "1-detik-tanggal");
-    t.date = 0; t.twelve = 0; t.fn = t.caps = 0; fresh(&t); save(v[2], "2-detik");
-    t.clock = THEME_CLOCK_LARGE; t.date = 1; t.twelve = 1; t.h = 9; t.charging = 0; t.batt = 68; fresh(&t); save(v[2], "3-besar-tanggal");
-    t.date = 0; t.twelve = 0; t.h = 23; fresh(&t); save(v[2], "4-besar");
-    t.clock = THEME_CLOCK_SECONDS; t.date = 1; t.time = "-2:47"; t.title = "Yellow"; fresh(&t); save(v[2], "5-lagu-pendek");
-    t.title = "Everybody Wants To Rule The World"; fresh(&t); save(v[2], "6-lagu-awal");
-    // Judul bergeser: diam 2 detik, lalu 1 piksel tiap 40 ms, sampai huruf terakhir pas di tepi kanan.
+    fresh(&t); save(v[2], "1-seconds-date");
+    t.date = 0; t.twelve = 0; t.fn = t.caps = 0; fresh(&t); save(v[2], "2-seconds");
+    t.clock = THEME_CLOCK_LARGE; t.date = 1; t.twelve = 1; t.h = 9; t.charging = 0; t.batt = 68; fresh(&t); save(v[2], "3-large-date");
+    t.date = 0; t.twelve = 0; t.h = 23; fresh(&t); save(v[2], "4-large");
+    t.clock = THEME_CLOCK_SECONDS; t.date = 1; t.time = "-2:47"; t.title = "Yellow"; fresh(&t); save(v[2], "5-song-short");
+    t.title = "Everybody Wants To Rule The World"; fresh(&t); save(v[2], "6-song-start");
+    // The title scrolls: 2 seconds still, then 1 pixel every 40 ms, until the last letter meets the right edge.
     static uint16_t first[128][128], end[128][128]; memcpy(first, fb, sizeof fb);
     int last = 33 * TITLE_CELL_W - 112, frames = 0;
     now_ms += 1999; theme_step(); assert(!theme_pending()); now_ms += 1;
     for (int k = 1; k <= last; k++) { theme_step(); drain(); frames++;
         for (int y = 48; y < 48 + TITLE_CELL_H; y++) for (int x = 8; x + k < 120; x++) assert(fb[y][x] == first[y][x + k]);
-        if (k == 60) save(v[2], "7-lagu-berjalan");
+        if (k == 60) save(v[2], "7-song-scrolling");
         now_ms += 40; }
-    save(v[2], "8-lagu-akhir"); memcpy(end, fb, sizeof fb);
+    save(v[2], "8-song-end"); memcpy(end, fb, sizeof fb);
     theme_step(); assert(!theme_pending()); now_ms += 2000; theme_step(); drain(); assert(!memcmp(first, fb, sizeof fb));
     { theme_in_t e = t; static char tail[] = "To Rule The World"; e.title = tail + 1; fresh(&e); assert(!memcmp(&end[48], &fb[48], sizeof fb[0] * TITLE_CELL_H)); }
-    fresh(&t); ops = 0; t.time = "-2:46"; theme_compose(&t); drain(); assert(ops == 1);   // sisa waktu tidak mengulang judul
-    printf("judul berjalan %d langkah: benar\n", frames);
-    t.title = NULL; t.conn = THEME_CONN_LOST; t.status = "Hold Fn+Q 2s"; t.fn = t.caps = t.winlock = 1; t.mac = 0; t.batt = 7; t.day = 30; t.month = 9; t.twelve = 1; t.h = 9; fresh(&t); save(v[2], "9-terputus");
+    fresh(&t); ops = 0; t.time = "-2:46"; theme_compose(&t); drain(); assert(ops == 1);   // a new time left doesn't repaint the title
+    printf("title scrolls %d steps: correct\n", frames);
+    t.title = NULL; t.conn = THEME_CONN_LOST; t.status = "Hold Fn+Q 2s"; t.fn = t.caps = t.winlock = 1; t.mac = 0; t.batt = 7; t.day = 30; t.month = 9; t.twelve = 1; t.h = 9; fresh(&t); save(v[2], "9-disconnected");
 
-    // Battery "Icon only": ikonnya tetap, angkanya hilang, dan kembali lagi.
+    // Battery "Icon only": the icon stays, the number goes, and comes back.
     { theme_in_t b = t; b.batt = 100; b.batt_icon = 1; theme_compose(&b); drain(); int ink = 0, icon = 0;
       for (int y = 8; y < 24; y++) { for (int x = 78; x < 104; x++) ink += fb[y][x] != 0; for (int x = 104; x < 120; x++) icon += fb[y][x] != 0; }
       assert(!ink && icon); b.batt_icon = 0; theme_compose(&b); drain(); for (int y = 8; y < 24; y++) for (int x = 78; x < 104; x++) ink += fb[y][x] != 0; assert(ink); theme_compose(&t); drain(); }
 
-    // Satu detik berlalu: cuma digit yang berubah yang digambar.
+    // One second passes: only digits that changed are painted.
     ops = 0; t.s = 58; theme_compose(&t); drain(); assert(ops == 1);
-    // Perubahan acak, kadang disela di tengah atau layar diambil menu, harus sama dengan gambar dari nol.
+    // Random changes, sometimes interrupted or with the menu taking the screen, must equal a picture from scratch.
     static uint16_t got[128][128];
     for (int i = 0; i < 60000; i++) {
         theme_in_t a = any(); busy_rate = rnd(3) * 30;
@@ -95,7 +98,7 @@ int main(int c, char **v) {
         if (rnd(4) == 0) { for (uint32_t k = rnd(12); k; k--) theme_step(); continue; }
         if (rnd(20) == 0) { theme_forget(); assert(!theme_pending()); for (int k = 0; k < 500; k++) fb[rnd(128)][rnd(128)] = 0xF81F; theme_step(); memset(fb, 0, sizeof fb); theme_blank(); }
         drain(); memcpy(got, fb, sizeof fb); busy_rate = 0; fresh(&t);
-        if (memcmp(got, fb, sizeof fb)) { fprintf(stderr, "BEDA di langkah %d\n", i); save(v[2], "beda-harusnya"); memcpy(fb, got, sizeof fb); save(v[2], "beda-hasil"); return 1; }
+        if (memcmp(got, fb, sizeof fb)) { fprintf(stderr, "DIFFERS at step %d\n", i); save(v[2], "differs-expected"); memcpy(fb, got, sizeof fb); save(v[2], "differs-result"); return 1; }
     }
-    printf("60000 perubahan acak: sama. Piksel di luar batas aman 5 px: %d\n", inked_out);
+    printf("60000 random changes: the same. Pixels outside the safe margin of 5 px: %d\n", inked_out);
 }

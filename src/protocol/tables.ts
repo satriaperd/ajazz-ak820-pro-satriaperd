@@ -2,15 +2,19 @@
 import { type Bytes, PACKET_SIZE } from './packets.ts';
 import { FN_INDEX, KEYS } from './layout.ts';
 
+/** Red, green and blue, 0–255 each. */
 export type Rgb = readonly [r: number, g: number, b: number];
 
 /* Lights */
 
+/** Brightness and speed go from 0 to this. */
 export const MAX_LEVEL = 5;
+/** Lighting modes: 0x80 shows the colour chosen for each key, 0 is off, and 1 to LAST_EFFECT are effects. */
 export const PER_KEY_MODE = 0x80;
 export const OFF_MODE = 0;
 export const LAST_EFFECT = 19;
 
+/** The lighting settings, sent as one packet. */
 export interface Lighting {
   /** 0 is off, 1–19 are the keyboard's effects, 0x80 shows the key colour table. */
   mode: number;
@@ -24,10 +28,13 @@ export interface Lighting {
   direction: number;
 }
 
+/** A whole number from 0 to `max`. */
 const isWithin = (value: number, max: number) => Number.isInteger(value) && value >= 0 && value <= max;
+/** Whether something is a colour. Also used on data read back from storage. */
 export const isRgb = (value: unknown): value is Rgb =>
   Array.isArray(value) && value.length === 3 && value.every((v) => isWithin(v, 255));
 
+/** The lighting settings as the keyboard takes them. */
 export function lightingPacket({ mode, color, rainbow, brightness, speed, direction }: Lighting): Bytes {
   if (!(isWithin(mode, LAST_EFFECT) || mode === PER_KEY_MODE)) throw new RangeError(`Unknown effect: ${mode}`);
   if (!isRgb(color) || !isWithin(brightness, MAX_LEVEL) || !isWithin(speed, MAX_LEVEL) || !isWithin(direction, 3)) {
@@ -49,9 +56,11 @@ export function lightingPacket({ mode, color, rainbow, brightness, speed, direct
 
 /* Tables: 144 slots of 4 bytes, ending in AA 55 */
 
+/** A table has four bytes per key index and fills nine packets. */
 const TABLE_SIZE = 9 * PACKET_SIZE;
 const known = new Map(KEYS.map((key) => [key.index, key]));
 
+/** Puts four bytes per key at the key's place; keys that are left out stay zero. */
 function table(entries: Iterable<[index: number, bytes: readonly number[]]>): Bytes {
   const out = new Uint8Array(TABLE_SIZE);
   for (const [index, bytes] of entries) {
@@ -63,10 +72,13 @@ function table(entries: Iterable<[index: number, bytes: readonly number[]]>): By
   return out;
 }
 
+/** The checksum the keyboard answers a table with: all bytes added up, 16 bits kept. */
 export const byteSum = (data: Uint8Array) => data.reduce((sum, b) => sum + b, 0) & 0xffff;
 
+/** A colour per key index. */
 export type KeyColors = ReadonlyMap<number, Rgb>;
 
+/** The table for the "colour per key" mode. */
 export function keyColorTable(colors: KeyColors): Bytes {
   return table([...colors].map(([index, color]) => {
     if (!isRgb(color)) throw new RangeError(`Invalid colour for key ${index}`);
@@ -76,8 +88,10 @@ export function keyColorTable(colors: KeyColors): Bytes {
 
 /* Key functions */
 
+/** Without Fn, or with Fn held. */
 export type Layer = 'base' | 'fn';
 
+/** How many macros the stock firmware can hold. */
 export const MAX_MACROS = 100;
 /** 0 once, 1 `count` times, 2 until pressed again, 3 while held */
 export type MacroMode = 0 | 1 | 2 | 3;
@@ -91,8 +105,10 @@ export type KeyAction =
   | { type: 'macro'; slot: number; mode: MacroMode; count: number }
   | { type: 'off' };
 
+/** What was chosen for each key index; keys that are missing do what they did in the factory. */
 export type KeyActions = ReadonlyMap<number, KeyAction>;
 
+/** Whether something read back from storage is an action the keyboard can do. */
 export function isKeyAction(value: unknown): value is KeyAction {
   if (typeof value !== 'object' || value === null) return false;
   const a = value as Record<string, unknown>;
@@ -110,6 +126,7 @@ export function isKeyAction(value: unknown): value is KeyAction {
   }
 }
 
+/** An action as the four bytes of its place in the table: the kind, then its values. */
 function actionBytes(action: KeyAction): number[] {
   switch (action.type) {
     case 'key': return [0x02, action.mods, action.usage, 0];

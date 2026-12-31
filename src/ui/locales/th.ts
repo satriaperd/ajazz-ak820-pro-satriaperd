@@ -1,7 +1,8 @@
+/** Thai. The keys come from id.ts; hard technical words stay in English. */
 import type { Texts } from '../i18n.ts';
 
 export const th: Texts = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: 'เมนูหลัก',
   groupScreen: 'หน้าจอ',
   groupKeyboard: 'คีย์บอร์ด',

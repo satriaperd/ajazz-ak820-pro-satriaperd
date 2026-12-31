@@ -1,3 +1,4 @@
+/** Tables of the stock firmware: lighting, a colour per key, and key functions. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { FN_INDEX, KEYS } from '../src/protocol/layout.ts';

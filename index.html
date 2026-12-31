@@ -5,12 +5,18 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
     <meta name="color-scheme" content="light dark" />
-    <title>AK820 Setup</title>
+    <title>Orange Leaf</title>
+    <!-- Sets a saved light or dark theme before the first paint -->
     <script src="/theme.js"></script>
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/src/ui/style.css" />
   </head>
+  <!--
+    The whole page. No text is written here: an element with data-t gets the text of that key from src/ui/locales, and data-t-label
+    its label for screen readers. data-field and data-choice name the keyboard setting a control stands for (src/pages/board.ts).
+  -->
   <body>
+    <!-- Icons. Used anywhere as <svg class="icon"><use href="#i-NAME" /></svg>; icon() in src/ui/toast.ts makes them in code -->
     <svg width="0" height="0" class="sprite" aria-hidden="true">
       <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></symbol>
       <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3" /><circle cx="9" cy="9.5" r="1.4" /><path d="m4 17 4.5-4 3.5 3 3-2.5 5 4" /></symbol>
@@ -51,8 +57,9 @@
 
     <a class="skip" href="#main" data-t="skip"></a>
 
+    <!-- Left panel: brand, connected keyboard, menu, language and theme -->
     <aside class="side">
-      <p class="brand"><img src="/icon.svg" alt="" width="32" height="32" /><span data-t="appTitle"></span></p>
+      <p class="brand"><img src="/icon.svg" alt="" width="32" height="32" /><span><span data-t="appTitle"></span><small id="version"></small></span></p>
 
       <button type="button" class="device" id="device" popovertarget="device-menu">
         <svg class="icon" aria-hidden="true"><use href="#i-keys" /></svg>
@@ -66,6 +73,7 @@
         <button type="button" id="device-off"><svg class="icon" aria-hidden="true"><use href="#i-unlink" /></svg><span data-t="deviceDisconnect"></span></button>
       </div>
 
+      <!-- Menu. data-for names the firmware an entry belongs to; without it, both have it. The address after # opens the page (src/main.ts) -->
       <nav id="nav" data-t-label="navLabel">
         <span class="marker" id="marker" aria-hidden="true"></span>
         <div class="group">
@@ -103,6 +111,7 @@
       </nav>
 
       <div class="prefs">
+        <!-- System, light or dark -->
         <fieldset class="seg seg-icons" id="theme">
           <legend data-t="theme"></legend>
           <div>
@@ -114,6 +123,7 @@
       </div>
     </aside>
 
+    <!-- The open page. All pages are here from the start; src/main.ts shows one of them -->
     <main id="main" tabindex="-1">
       <div class="topbar">
         <div class="link"><p class="status" id="status" role="status"><span class="lamp"></span><span id="status-text"></span></p>
@@ -127,6 +137,7 @@
           <p id="lead"></p>
         </header>
 
+        <!-- Instead of a page while no keyboard is connected -->
         <section class="blank" id="blank" aria-labelledby="blank-title" hidden>
           <svg class="unplugged" viewBox="0 0 360 150" aria-hidden="true">
             <g class="plug"><path d="M-10 75h70" class="cord" /><rect x="58" y="60" width="34" height="30" rx="7" class="body" /><rect x="92" y="67" width="16" height="16" rx="3" class="tip" /></g>
@@ -209,6 +220,7 @@
           </figure>
         </div>
 
+        <!-- Stock firmware: lighting (src/pages/lighting.ts) -->
         <section class="wide" id="lighting-page" hidden>
           <fieldset id="light-form" class="stack plain">
             <fieldset class="seg narrow">
@@ -265,6 +277,7 @@
           </div>
         </section>
 
+        <!-- Stock firmware: key functions (src/pages/keys.ts) -->
         <section class="wide" id="keys-page" hidden>
           <fieldset id="keys-form" class="stack plain">
             <fieldset class="seg narrow">
@@ -333,6 +346,7 @@
           </div>
         </section>
 
+        <!-- Stock firmware: macros (src/pages/macros.ts) -->
         <section class="wide" id="macros-page" hidden>
           <div class="invite" id="macro-none">
             <h2 data-t="macroNoneTitle"></h2>
@@ -396,6 +410,7 @@
           </div>
         </section>
 
+        <!-- Our own firmware and Jackrabbit from here on. Home screen (src/pages/board.ts) -->
         <section class="work" id="home-page" hidden>
           <fieldset class="stack plain" data-board>
             <section class="panel">
@@ -452,6 +467,7 @@
           </figure>
         </section>
 
+        <!-- Three GIFs in the keyboard (src/pages/gif.ts) -->
         <section class="wide" id="gif-page" hidden>
           <section class="panel info" id="gif-old" hidden><header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-info" /></svg></span><h2 data-t="gifOldTitle"></h2></header><p data-t="gifOldBody"></p></section>
           <div class="stack" id="gif-work">
@@ -491,6 +507,7 @@
               </ol>
             </section>
           </div>
+          <!-- The card of one GIF; gif.ts makes three of them -->
           <template id="gif-card">
             <section class="panel gif-card">
               <header><h2 class="gif-title"></h2><small class="gif-badge" data-t="unsavedBadge" hidden></small></header>
@@ -514,6 +531,7 @@
           </template>
         </section>
 
+        <!-- Lighting with a live keyboard (src/pages/board.ts and src/ui/board-preview.ts) -->
         <section class="wide" id="lights-page" hidden>
           <figure>
             <div class="led-stage"><div class="board"><div id="led-keys" role="group" data-t-label="boardKeys"></div></div></div>
@@ -572,6 +590,7 @@
           </fieldset>
         </section>
 
+        <!-- Key functions (src/pages/remap.ts) -->
         <section class="wide" id="remap-page" hidden>
           <div class="fixes" id="remap-fixes" hidden>
             <section class="panel split" id="fix-right">
@@ -631,6 +650,7 @@
           </section>
         </section>
 
+        <!-- Macros in the keyboard (src/pages/board-macros.ts) -->
         <section class="wide" id="macro-page" hidden>
           <section class="panel info" id="bm-old" hidden><header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-info" /></svg></span><h2 data-t="macroOldTitle"></h2></header><p data-t="macroOldBody"></p></section>
           <p class="hint" id="bm-reading" data-t="readingBoard" role="status"></p>
@@ -703,6 +723,7 @@
           </details>
         </section>
 
+        <!-- Battery and power saving (src/pages/board.ts) -->
         <section class="wide" id="power-page" hidden>
           <div class="columns">
             <fieldset class="plain panel" data-board>
@@ -712,6 +733,7 @@
           </div>
         </section>
 
+        <!-- Cable, Bluetooth and dongle (src/pages/board.ts) -->
         <section class="wide" id="link-page" hidden>
           <ul class="ways">
             <li class="panel info" id="way-usb"><h2 class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-unlink" /></svg></span><span data-t="wayUsb"></span><small id="usb-now" data-t="deviceCurrent" hidden></small></h2><p data-t="wayUsbBody"></p></li>
@@ -729,6 +751,7 @@
           <p class="hint" data-t="linkHint"></p>
         </section>
 
+        <!-- Saved settings (src/pages/board.ts) -->
         <section class="wide" id="profiles-page" hidden>
           <fieldset class="stack plain" data-board>
             <section class="panel">
@@ -748,6 +771,7 @@
           </fieldset>
         </section>
 
+        <!-- Key test, for both firmwares (src/pages/tester.ts) -->
         <section class="wide" id="test-page" hidden>
           <div class="split">
             <div class="score"><p><b id="test-count"></b></p><progress id="test-progress" value="0" aria-labelledby="test-count"></progress></div>
@@ -763,6 +787,7 @@
           <section class="panel info"><header class="head"><span class="tile" aria-hidden="true"><svg class="icon"><use href="#i-info" /></svg></span><h2 data-t="testHiddenTitle"></h2></header><p id="test-hidden"></p><p class="hint" data-t="testKeysHint"></p></section>
         </section>
 
+        <!-- The keyboard's counters (src/pages/board.ts) -->
         <section class="wide" id="diagnostics-page" hidden>
           <div class="columns">
             <div class="stack">
@@ -813,12 +838,14 @@
           </div>
         </section>
 
+        <!-- Common questions, for both firmwares (src/pages/faq.ts) -->
         <section class="wide" id="faq-page" hidden>
           <input type="search" id="faq-search" data-t-label="faqSearch" autocomplete="off" />
           <p id="faq-nothing" data-t="faqNothing" role="status" hidden></p>
           <div class="faq-list" id="faq-list"></div>
         </section>
 
+        <!-- For menu entries whose page isn't made yet -->
         <section class="later" id="later" hidden>
           <h2 data-t="themesWhy"></h2>
           <p data-t="themesWhyBody"></p>
@@ -827,11 +854,13 @@
       </div>
     </main>
 
+    <!-- Specifications of the connected keyboard (src/ui/spec.ts) -->
     <dialog id="spec" class="sheet" aria-labelledby="spec-title">
       <header><h2 id="spec-title" data-t="specTitle"></h2><button type="button" class="close" id="spec-close" data-t-label="close"><svg class="icon" aria-hidden="true"><use href="#i-close" /></svg></button></header>
       <div class="spec-body" id="spec-body"></div>
       <footer><button type="button" class="cap" id="spec-copy" data-t="specCopy"></button><span class="hint" id="spec-copied" role="status"></span></footer>
     </dialog>
+    <!-- Asks before something is deleted, replaced or renamed (src/pages/board.ts) -->
     <dialog id="ask" class="sheet ask" aria-labelledby="ask-title">
       <form id="ask-form">
         <h2 id="ask-title"></h2>
@@ -841,12 +870,14 @@
       </form>
     </dialog>
 
+    <!-- Appears while changes wait to be sent to the keyboard (src/main.ts) -->
     <section class="save-card" id="save-card" data-t-label="unsaved" hidden>
       <div role="status"><b id="save-title"></b><p id="save-list"></p></div>
       <progress id="save-progress" max="100" value="0" aria-labelledby="save-title" hidden></progress>
       <button type="button" class="cap" id="save-no"></button>
       <button type="button" class="cap cap-primary" id="save-yes"></button>
     </section>
+    <!-- Notices (src/ui/toast.ts) -->
     <section class="toasts" id="toasts" data-t-label="notices"></section>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -1,3 +1,10 @@
+/**
+ * Talks to the stock Ajazz firmware: clock, screen pictures, lighting, key functions and macros.
+ *
+ * Every change follows the same pattern: a start command, an announcement, the data, then "save",
+ * and the keyboard's answer is checked after each step. packets.ts and tables.ts build the bytes;
+ * docs/PROTOCOL.md describes them.
+ */
 import {
   BLOCK_SIZE,
   type Bytes,
@@ -26,6 +33,7 @@ export interface Transport {
   sendBlock(block: Bytes, timeoutMs: number): Promise<Uint8Array | null>;
 }
 
+/** The step that failed. The page uses it to say what to do next. */
 export type FailureStage = 'start' | 'clock' | 'screen' | 'block' | 'lighting' | 'table' | 'macros' | 'checksum' | 'save';
 
 /** The keyboard answered, but did not accept a step. */
@@ -40,13 +48,18 @@ export class KeyboardRejected extends Error {
 
 /** The official driver waits this long before every control report; without it the final save is ignored. */
 const COMMAND_PAUSE_MS = 35;
+/** How long the keyboard needs before its answer can be read back. */
 const REPLY_PAUSE_MS = 50;
+/** How long one block of a picture may take to be confirmed. */
 const BLOCK_TIMEOUT_MS = 3000;
+/** The pause between the blocks of the macro memory. */
 const MACRO_PAUSE_MS = 30;
+/** How often a table is sent before giving up on a matching checksum. */
 const MAX_TRANSFERS = 3;
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** A connected keyboard with the stock firmware. Changes run one after another, also when several are started at once. */
 export class Keyboard {
   readonly #transport: Transport;
   #queue: Promise<unknown> = Promise.resolve();
@@ -146,6 +159,7 @@ export class Keyboard {
     return reported;
   }
 
+  /** Sends a table in packets of 64 bytes, with the pause the keyboard needs before each. */
   async #sendData(data: Bytes): Promise<void> {
     for (let i = 0; i < data.length; i += PACKET_SIZE) {
       await wait(COMMAND_PAUSE_MS);
@@ -168,6 +182,7 @@ export class Keyboard {
     throw new KeyboardRejected('checksum', `${received} instead of ${byteSum(data)}`);
   }
 
+  /** Sends one command, reads the answer back and makes sure the keyboard took it. */
   async #command(packet: Bytes, stage: FailureStage): Promise<Uint8Array> {
     await wait(COMMAND_PAUSE_MS);
     await this.#transport.sendControl(packet);

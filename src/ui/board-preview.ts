@@ -17,6 +17,7 @@ const STILL_STEPS = 90;
 /** Where each letter's light is; the picture types only letters. */
 const LETTERS = KEYS.flatMap((key, led) => (/^[A-Z]$/.test(key.label) ? [led] : []));
 
+/** The drawn keyboard on the lighting page. */
 export class BoardPreview {
   readonly #map: KeyboardMap;
   readonly #still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -46,6 +47,7 @@ export class BoardPreview {
     });
   }
 
+  /** Whether the user asked for less motion; then a single picture stands in for the effect. */
   get still() {
     return this.#still.matches;
   }
@@ -63,11 +65,13 @@ export class BoardPreview {
       else button.removeAttribute('aria-pressed');
     });
   }
+  /** Runs only while the page is open. */
   show(visible: boolean) {
     this.#visible = visible;
     this.#run();
   }
 
+  /** Lets the effect react to a key, clicked or typed. */
   #press(led: number) {
     this.#typed = performance.now();
     if (!this.#light) return;
@@ -78,6 +82,7 @@ export class BoardPreview {
     }
   }
 
+  /** Starts or stops the animation, whichever the page and the settings ask for. */
   #run() {
     const moving = this.#visible && this.#light !== null && !this.#still.matches;
     if (!moving) {
@@ -93,6 +98,7 @@ export class BoardPreview {
     this.#frame = requestAnimationFrame((now) => this.#tick(now));
   }
 
+  /** One browser frame: catches up with the firmware's steps, then draws. */
   #tick(now: number) {
     const light = this.#light!;
     this.#frame = requestAnimationFrame((next) => this.#tick(next));
@@ -117,6 +123,7 @@ export class BoardPreview {
     }
   }
 
+  /** Puts the colours on the drawn keys. */
   #draw() {
     const { rgb } = this.#lights;
     this.#map.each((key, button) => {

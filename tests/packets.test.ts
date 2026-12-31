@@ -1,3 +1,4 @@
+/** The packets of the stock firmware, compared with bytes a real keyboard accepted. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {

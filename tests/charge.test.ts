@@ -1,3 +1,4 @@
+/** The estimate of the battery while it charges. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Battery } from '../src/protocol/jackrabbit.ts';

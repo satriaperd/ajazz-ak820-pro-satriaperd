@@ -1,3 +1,7 @@
+/**
+ * The "Key functions" page for the stock firmware. bindings.ts keeps the choices and sends them;
+ * pages/remap.ts is the same page for our own firmware.
+ */
 import type { App, PageView } from '../app.ts';
 import type { KeySpec } from '../protocol/layout.ts';
 import { canChange, isKeyAction, type KeyAction, type Layer, type MacroMode } from '../protocol/tables.ts';
@@ -14,6 +18,7 @@ const MEDIA: [usage: number, name: TextKey, short: string][] = [
   [0xcd, 'mPlay', '⏯'], [0xb5, 'mNext', '⏭'], [0xb6, 'mPrev', '⏮'], [0xb7, 'mStop', '⏹'], [0xe2, 'mMute', 'Mute'],
   [0xe9, 'mVolUp', 'Vol+'], [0xea, 'mVolDown', 'Vol−'], [0x6f, 'mBriUp', 'Bri+'], [0x70, 'mBriDown', 'Bri−'],
 ];
+/** What a key can do as a mouse: id, name, short name, action. */
 const MOUSE: [id: string, name: TextKey, short: string, action: KeyAction][] = [
   ['left', 'msLeft', 'Click', { type: 'mouse', button: 1 }],
   ['right', 'msRight', 'R-click', { type: 'mouse', button: 2 }],
@@ -22,6 +27,7 @@ const MOUSE: [id: string, name: TextKey, short: string, action: KeyAction][] = [
   ['down', 'msDown', 'Scroll↓', { type: 'wheel', up: false }],
 ];
 
+/** Actions are plain data, so their JSON is enough to compare them. */
 const text = (action: KeyAction | undefined) => JSON.stringify(action);
 
 /** Short enough for a keycap. */
@@ -47,6 +53,7 @@ export function sendNote(app: App, bindings: Bindings): string {
   return notes.join(' ') || app.t(bindings.unsure ? 'keysUnsure' : 'keysNone');
 }
 
+/** Builds the page. `latestMacro` gives the macro last edited, which is offered first. */
 export function keysPage(app: App, bindings: Bindings, latestMacro: () => number | null): PageView {
   let layer: Layer = 'base';
   let selected: KeySpec | null = null;
@@ -59,6 +66,7 @@ export function keysPage(app: App, bindings: Bindings, latestMacro: () => number
   const macroSelect = $<HTMLSelectElement>('act-macro');
   const macroCount = $<HTMLInputElement>('macro-count');
 
+  /** Clicking a key opens it in the editor. */
   const map = new KeyboardMap($('keys-keys'), (key) => {
     if (!canChange(key.index, layer)) return;
     selected = key;
@@ -66,12 +74,14 @@ export function keysPage(app: App, bindings: Bindings, latestMacro: () => number
     play($('key-editor'), [{ opacity: 0.3, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 220);
   });
 
+  /** Gives the selected key another function. */
   function assign(action: KeyAction | null) {
     if (!selected) return;
     bindings.assign(layer, selected.index, action);
     app.render();
   }
 
+  /** The action the controls describe now. */
   function chosen(type: string): KeyAction | null {
     if (type === 'key') {
       const mods = all<HTMLInputElement>("input[name='mod']").reduce((sum, el) => sum | (el.checked ? Number(el.value) : 0), 0);
@@ -157,12 +167,14 @@ export function keysPage(app: App, bindings: Bindings, latestMacro: () => number
     if (keep[0]) [keySelect.value, mediaSelect.value, mouseSelect.value] = keep as [string, string, string];
   }
 
+  /** The menu of macros, which changes with them. */
   function fillMacros() {
     const keep = macroSelect.value;
     macroSelect.replaceChildren(...bindings.macros.map((m) => new Option(m.name || app.t('macroUnnamed'), String(m.slot))));
     if (bindings.macros.some((m) => String(m.slot) === keep)) macroSelect.value = keep;
   }
 
+  /** Shows what the selected key does. */
   function renderEditor() {
     $('key-prompt').hidden = selected !== null;
     $('key-form').hidden = selected === null;

@@ -1,3 +1,4 @@
+/** The languages: no text missing, no gap for a value forgotten, no text used that doesn't exist. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';

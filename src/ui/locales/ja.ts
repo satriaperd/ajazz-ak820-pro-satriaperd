@@ -1,7 +1,8 @@
+/** Japanese. The keys come from id.ts; hard technical words stay in English. */
 import type { Texts } from '../i18n.ts';
 
 export const ja: Texts = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: 'メインメニュー',
   groupScreen: '画面',
   groupKeyboard: 'キーボード',

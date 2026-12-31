@@ -1,6 +1,6 @@
 /**
  * Tables of our keyboard firmware (Jackrabbit and QMK, GPL-2.0-or-later), which `board-effects.ts` needs to
- * draw exactly what the keyboard does. `firmware/theme/tes_led.mjs` compares the result with the firmware's own code.
+ * draw exactly what the keyboard does. `firmware/theme/test_led.mjs` compares the result with the firmware's own code.
  */
 /** Where each light is, in the order of `KEYS`. */
 export const LED_X: readonly number[] = [

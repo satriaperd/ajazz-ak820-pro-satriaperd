@@ -1,3 +1,4 @@
+/** The conversation with the stock firmware, step by step and with things going wrong. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Keyboard, KeyboardRejected, type Transport } from '../src/protocol/keyboard.ts';
@@ -5,6 +6,7 @@ import { macroBlock, tapSteps } from '../src/protocol/macros.ts';
 import { BLOCK_SIZE, type Bytes } from '../src/protocol/packets.ts';
 import { byteSum } from '../src/protocol/tables.ts';
 
+/** A stock keyboard played by the computer. It writes down what it was sent and can refuse a step. */
 class FakeTransport implements Transport {
   log: string[] = [];
   rejectCommand = -1;

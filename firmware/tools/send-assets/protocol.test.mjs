@@ -1,3 +1,4 @@
+// Tests of the asset sender (protocol.mjs) against a made-up keyboard that loses, delays and mixes up answers.
 import assert from 'node:assert/strict'; import { test } from 'node:test'; import { readFileSync } from 'node:fs';
 import { ASSET_BASE, AssetSender, crc32 } from './protocol.mjs';
 function keyboard({ base = ASSET_BASE, busyEvery = 0, refuse = 0, dropAt = 0, flipAt = -1, noise = false } = {}) {
@@ -29,10 +30,12 @@ test('writes the real file only inside the asset area, despite busy replies and 
   assert.deepEqual(Buffer.from(k.mem.subarray(ASSET_BASE, ASSET_BASE + file.length)), file);
   assert.equal(k.touched.lo, ASSET_BASE); assert.equal(k.touched.hi, ASSET_BASE + Math.ceil(file.length / 4096) * 4096);
 });
-test('the theme file keeps every 0.7.0 asset and is written whole', async () => {
-  const theme = readFileSync(new URL('../../theme/flash_assets-tema.bin', import.meta.url));
-  assert.deepEqual(theme.subarray(4096, file.length), file.subarray(4096)); assert.deepEqual(theme.subarray(8, 200), file.subarray(8, 200));
-  const k = keyboard({ busyEvery: 9 }); assert.equal(await new AssetSender(k.link).send(theme), 0xe0c25f0e);
+test('the theme file keeps every 0.7.0 asset but the boot picture, and is written whole', async () => {
+  const theme = readFileSync(new URL('../../theme/flash_assets-theme.bin', import.meta.url));
+  const boot = [0x23000, 0x2b000]; // asset 10, 128×128 pixels of two bytes
+  assert.deepEqual(theme.subarray(4096, boot[0]), file.subarray(4096, boot[0])); assert.deepEqual(theme.subarray(boot[1], file.length), file.subarray(boot[1]));
+  assert.notDeepEqual(theme.subarray(...boot), file.subarray(...boot)); assert.deepEqual(theme.subarray(8, 200), file.subarray(8, 200));
+  const k = keyboard({ busyEvery: 9 }); assert.equal(await new AssetSender(k.link).send(theme), 0xd37dc312);
   assert.deepEqual(Buffer.from(k.mem.subarray(ASSET_BASE, ASSET_BASE + theme.length)), theme); assert.equal(k.touched.lo, ASSET_BASE);
 });
 test('stops before erasing when the asset area differs', async () => {

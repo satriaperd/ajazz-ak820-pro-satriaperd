@@ -1,5 +1,5 @@
-// Dijalankan lagu.mjs lewat osascript. Menulis satu baris JSON setiap kali lagu, status, atau posisinya berubah.
-// MediaRemote adalah bagian macOS yang tidak didokumentasikan Apple: pembaruan macOS bisa membuatnya berhenti bekerja.
+// Started by song.mjs through osascript. Writes one line of JSON whenever the song, its state or its position changes.
+// MediaRemote is a part of macOS that Apple doesn't document: an update of macOS can make it stop working.
 ObjC.import('Foundation');
 $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
 const Request = $.NSClassFromString('MRNowPlayingRequest');
@@ -23,7 +23,7 @@ function now() {
 
 function run() {
   let last = '', start = 0;
-  // Berhenti sendiri tiap 30 menit supaya memori tidak menumpuk; lagu.mjs menyalakannya lagi.
+  // Ends itself every 30 minutes so memory doesn't pile up; song.mjs starts it again.
   for (let turn = 0; turn < 1800; turn++) {
     const song = now();
     const key = JSON.stringify([song.playing, song.title, song.artist, Math.round(song.duration || 0)]);

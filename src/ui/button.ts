@@ -1,5 +1,7 @@
+/** Buttons that show their own progress. */
 import { icon } from './toast.ts';
 
+/** Ready to be pressed, at work, or just finished. */
 export type Look = 'idle' | 'working' | 'done';
 
 /** Sets a button's text and shows a spinner or check mark, redrawing only when something changed. */

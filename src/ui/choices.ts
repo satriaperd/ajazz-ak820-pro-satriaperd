@@ -1,3 +1,4 @@
+/** The values people can choose for each setting, and how the page writes them. */
 import { EFFECTS, type Field } from '../protocol/jackrabbit.ts';
 
 /** Values in the order they are shown. Each has a text named field + value, such as `music1`. */
@@ -15,15 +16,18 @@ export const CHOICES = {
  * Date format is 24h, Music and clock looks like Off, and hours of battery use read as the percentage.
  */
 const SAME: Partial<Record<Field, Readonly<Record<number, number>>>> = { clock: { 3: 0 }, music: { 2: 3 }, readout: { 2: 1, 3: 1 } };
+/** The choice that stands for a stored value. */
 export const shownAs = (field: Field, value: number, ownFirmware: boolean): number =>
   (ownFirmware ? SAME[field]?.[value] : undefined) ?? value;
 
+/** How the clock is written: 24 hours, 12 hours, with the date (Jackrabbit only), or not at all. */
 export type ClockFormat = '24' | '12' | 'date' | 'off';
 
 /** The keyboard keeps format and seconds in one number; people choose them apart, as in its menu. */
 export function clockParts(mode: number): { format: ClockFormat; seconds: boolean } {
   return { format: mode === 2 ? 'off' : mode === 3 ? 'date' : mode === 1 || mode === 5 ? '12' : '24', seconds: mode < 2 };
 }
+/** The way back: the number the keyboard stores. */
 export const clockMode = (format: ClockFormat, seconds: boolean): number =>
   format === 'off' ? 2 : format === 'date' ? 3 : format === '12' ? (seconds ? 1 : 5) : seconds ? 0 : 4;
 

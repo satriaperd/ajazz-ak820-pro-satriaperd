@@ -1,7 +1,8 @@
+/** Chinese (simplified). The keys come from id.ts; hard technical words stay in English. */
 import type { Texts } from '../i18n.ts';
 
 export const zh: Texts = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: '主菜单',
   groupScreen: '屏幕',
   groupKeyboard: '键盘',

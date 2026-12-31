@@ -1,3 +1,4 @@
+/** Choices for single effects: how they are stored, read back and sent. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BoardError, Jackrabbit } from '../src/protocol/jackrabbit.ts';

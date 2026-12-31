@@ -1,7 +1,9 @@
+/** Draws the keyboard's home screen on a canvas. layout.ts says which tile goes where. */
 import { type HomeScreen, homeTiles } from './layout.ts';
 import { FONTS } from './tiles.ts';
 import atlasUrl from './tiles.png';
 
+/** The picture with every tile, loaded once. */
 let atlas: Promise<HTMLImageElement> | undefined;
 const loadAtlas = () => (atlas ??= (async () => {
   const image = new Image();

@@ -1,3 +1,11 @@
+/**
+ * Starts the app and holds it together: the connection, the menu, the Save card and the jobs that talk to the keyboard.
+ *
+ * How it works: everything the page shows follows from `state`. Whatever changes `state` calls `render()`,
+ * which writes the whole visible part again. Each page draws itself (src/pages); this file decides which one is
+ * open, passes it the `App` object and runs its jobs one at a time. Only the clock and image pages of the stock
+ * firmware live here.
+ */
 import type { App, Draft, Job, PageView, Progress } from './app.ts';
 import { type DecodedFrame, decodeImage, MAX_SOURCE_FRAMES, MediaError } from './media/decode.ts';
 import type { Fit } from './media/fit.ts';
@@ -28,6 +36,11 @@ import { SpecSheet } from './ui/spec.ts';
 import { load, save } from './ui/storage.ts';
 import { icon, type Notice, Toasts } from './ui/toast.ts';
 
+/** The app's version, put in by vite.config.ts from package.json. */
+declare const APP_VERSION: string;
+$('version').textContent = APP_VERSION;
+
+/** Elements of index.html that are used more than once. */
 const canvas = $<HTMLCanvasElement>('preview');
 const screen2d = canvas.getContext('2d')!;
 const bezel = $('drop');
@@ -37,7 +50,9 @@ const autoSync = all<HTMLInputElement>('[data-auto-sync]');
 const langSelect = $<HTMLSelectElement>('lang');
 const send = $<HTMLButtonElement>('send');
 
+/** Which firmware the keyboard runs. The two have different menus and speak different protocols. */
 type Firmware = 'stock' | 'jackrabbit';
+/** The connected keyboard; exactly one of `keyboard` and `board` is set. */
 type Link = { transport: Connection } & ({ keyboard: Keyboard; board: null } | { keyboard: null; board: Jackrabbit });
 
 /**
@@ -66,10 +81,12 @@ const pages = {
 } satisfies Record<string, { title: TextKey; lead: TextKey; ready: boolean; only?: Firmware; free?: boolean }>;
 type Page = keyof typeof pages;
 
+/** The page named after the # in the address. */
 const pageFromUrl = (): Page => {
   const name = location.hash.slice(1);
   return Object.hasOwn(pages, name) ? (name as Page) : 'clock';
 };
+/** Whether a page is of use with this firmware. */
 const fits = (page: Page, firmware: Firmware) => {
   const entry = pages[page];
   return !('only' in entry) || entry.only === firmware;
@@ -80,13 +97,16 @@ const START = { stock: '#clock', jackrabbit: '#home' } as const satisfies Record
 
 /** Reported by other owners: about 40 ms per 4096-byte block, 8 blocks per frame. */
 const SECONDS_PER_FRAME = 0.33;
+/** How long a button keeps its check mark, and after how long a job without a sign of life gets a warning. */
 const DONE_MS = 2200;
 const SLOW_MS: Record<Job, number> = { clock: 6000, upload: 5000, lighting: 8000, keys: 14000, board: 6000, save: 6000 };
 
+/** What that warning says. */
 const SLOW_TEXT = {
   clock: 'warnSlowClock', upload: 'warnSlowUpload', lighting: 'warnSlowSave', keys: 'warnSlowSave', board: 'warnSlowSave', save: 'warnSlowSave',
 } as const satisfies Record<Job, TextKey>;
 
+/** Everything the page shows follows from this. */
 const savedLang = load('lang');
 const state = {
   lang: (isLang(savedLang) ? savedLang : DEFAULT_LANG) as Lang,
@@ -113,6 +133,7 @@ const state = {
   plan: [] as PlannedFrame[],
 };
 
+/** Shorthands for texts, notices, numbers and times in the chosen language. */
 const t = (key: TextKey, values?: Values) => translate(state.lang, key, values);
 const toasts = new Toasts($('toasts'), t);
 const notify = (tone: Notice['tone'], key: TextKey, values?: Values, action?: Notice['action']) =>
@@ -235,6 +256,7 @@ function render() {
 
 /* The Save card: a keyboard with Jackrabbit gets changes only when the user says so. */
 
+/** The card that appears at the bottom when something isn't saved yet. */
 const saveCard = $('save-card');
 const saveYes = $<HTMLButtonElement>('save-yes');
 const saveNo = $<HTMLButtonElement>('save-no');
@@ -242,8 +264,10 @@ let stopSaving: AbortController | null = null;
 
 let uploading = false;
 
+/** Everything that waits for Save, in words. */
 const waiting = () => drafts.flatMap((draft) => draft.waiting());
 
+/** Draws the Save card: what waits, how far a save is, or that it worked. */
 function renderSaveCard() {
   const names = waiting();
   const { job, done, saving } = state;
@@ -272,6 +296,7 @@ function renderSaveCard() {
   saveNo.disabled = working ? stopSaving === null || stopSaving.signal.aborted : job !== null;
 }
 
+/** Saves page after page and stops at the first failure. What did not arrive keeps waiting, so "Try again" sends only the rest. */
 async function saveAll() {
   let at: Draft | undefined;
   await runBoard(
@@ -315,8 +340,10 @@ saveNo.addEventListener('click', () => {
   render();
 });
 
+/** When the clock was last sent; empty if it wasn't. */
 const syncedText = () => (state.lastSync ? t('lastSync', { time: clockText(state.lastSync) }) : '');
 
+/** The large clock. Only digits that changed are written, so each can slide in. */
 function drawClock() {
   const now = new Date();
   const digits = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join('');
@@ -328,6 +355,7 @@ function drawClock() {
   $('date').textContent = now.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' });
 }
 
+/** Slides the highlight in the menu to the open page. */
 function moveMarker() {
   const link = document.querySelector<HTMLElement>('#nav a[aria-current]');
   if (!link) return;
@@ -342,6 +370,7 @@ function moveMarker() {
 
 let previewTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** Plays the chosen image on the drawn screen, with the times the keyboard will use. */
 function startPreview() {
   clearTimeout(previewTimer);
   screen2d.clearRect(0, 0, canvas.width, canvas.height);
@@ -359,6 +388,7 @@ function startPreview() {
 
 /* Navigation */
 
+/** Shows the page in the address, or the first one if it doesn't fit the firmware. */
 function openPage() {
   const next = pageFromUrl();
   if (!fits(next, state.firmware)) {
@@ -394,6 +424,7 @@ async function identify(transport: Connection): Promise<Link> {
   }
 }
 
+/** Switches the menu to the pages of this firmware and remembers it for the next visit. */
 function useFirmware(firmware: Firmware) {
   if (state.firmware !== firmware) {
     state.firmware = firmware;
@@ -443,8 +474,10 @@ async function connect(open: () => Promise<Connection | null>) {
   if (autoSync[0]!.checked) await syncClock();
 }
 
+/** Opens the browser's own list of keyboards. */
 const chooseKeyboard = () => connect(requestKeyboard);
 
+/** Forgets the connection and shows the page without a keyboard. */
 function unlink() {
   state.link = null;
   spec.close();
@@ -452,6 +485,7 @@ function unlink() {
   render();
 }
 
+/** Lets go of the keyboard when the user asks for it. */
 async function disconnect() {
   const link = state.link;
   if (!link || state.job) return;
@@ -463,6 +497,7 @@ async function disconnect() {
 
 const deviceMenu = $('device-menu');
 
+/** The list of keyboards the browser already knows, for switching between them. */
 async function fillDeviceMenu() {
   let known: Connection[] = [];
   try {
@@ -522,6 +557,7 @@ function watchForSilence(job: Job) {
   slowTimer = setTimeout(() => notify('warn', SLOW_TEXT[job]), SLOW_MS[job]);
 }
 
+/** Runs one job: locks the page, warns when the keyboard goes quiet, and shows how it ended. */
 async function runJob(job: Job, stage: HTMLElement, work: (link: Link) => Promise<void>, onFailure: (error: unknown) => void) {
   const link = state.link;
   if (!link || state.job) return;
@@ -559,6 +595,7 @@ async function runJob(job: Job, stage: HTMLElement, work: (link: Link) => Promis
   render();
 }
 
+/** The same for one kind of firmware; with the other one connected, nothing happens. */
 const run: App['run'] = async (job, stage, work, onFailure) => {
   if (state.link?.keyboard) await runJob(job, stage, ({ keyboard }) => work(keyboard!), onFailure);
 };
@@ -566,6 +603,7 @@ const runBoard: App['runBoard'] = async (job, stage, work, onFailure) => {
   if (state.link?.board) await runJob(job, stage, ({ board }) => work(board!), onFailure);
 };
 
+/** Sends the computer's time to the keyboard, whichever firmware it has. */
 const syncClock = () =>
   runJob(
     'clock',
@@ -577,6 +615,7 @@ const syncClock = () =>
     () => notify('bad', 'errClock', undefined, { key: 'retry', run: syncClock }),
   );
 
+/** Sends the chosen image to the screen of the stock firmware. */
 const upload = () =>
   run(
     'upload',
@@ -613,12 +652,14 @@ const upload = () =>
 
 /* Image */
 
+/** Works out again which frames to send, after a new image or a different limit. */
 function replan() {
   state.plan = planFrames(state.frames.map((f) => f.durationMs), Number(checked('frames')));
   render();
   startPreview();
 }
 
+/** Reads an image. `isNew` is false when the same one is only placed differently. */
 async function loadFile(file: File, isNew = true) {
   if (state.reading || state.job) {
     notify('warn', 'warnBusyDrop');
@@ -653,6 +694,7 @@ async function loadFile(file: File, isNew = true) {
 
 /* Preferences */
 
+/** Stores a choice, and says so when the browser doesn't allow it. */
 const remember = (key: string, value: string) => {
   if (!save(key, value)) notify('warn', 'warnStorage');
 };
@@ -667,6 +709,7 @@ langSelect.addEventListener('change', () => {
   remember('lang', state.lang);
 });
 
+/** Light, dark, or whatever the system uses. public/theme.js sets it before the first paint. */
 const theme = document.documentElement.dataset.theme ?? 'system';
 for (const input of all<HTMLInputElement>("input[name='theme']")) {
   input.checked = input.value === theme;
@@ -687,6 +730,7 @@ for (const input of autoSync) {
 
 /* Pages with their own file */
 
+/** What the pages get to see of all this. */
 const app: App = {
   get job() { return state.job; },
   get done() { return state.done; },
@@ -696,6 +740,7 @@ const app: App = {
   t, clock: (time) => time.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', hour12: false }), notify, dismiss: (key) => toasts.close(key), render, run, runBoard, remember,
   syncClock: () => syncClock(), openSpec: () => spec.open(),
 };
+/** The pages. Some need each other: macros need to know which keys run them, and keys the macros' names. */
 const bindings = new Bindings(app);
 const macros = macrosPage(app, bindings);
 const board = boardPages(app);
@@ -704,11 +749,13 @@ const remap = remapPage(app, boardMacros.names);
 const gif = gifPage(app);
 /** Saved in this order: the quick ones first, so a long GIF doesn't hold them up, and macros before the keys that run them. */
 const drafts: Draft[] = [board.draft, boardMacros.draft, remap.draft, gif.draft];
+/** The page behind each entry of the menu. */
 const views: Partial<Record<Page, PageView>> = {
   ...board.views, macro: boardMacros.view, remap: remap.view, gif: gif.view, test: testPage(app), faq: faqPage(app),
   lighting: lightingPage(app), keys: keysPage(app, bindings, macros.latest), macros,
 };
 
+/** The window with the keyboard's specifications. */
 const spec = new SpecSheet(
   t,
   () => state.link && { name: state.link.transport.name, usbId: state.link.transport.usbId, board: state.link.board },
@@ -745,6 +792,7 @@ fileInput.addEventListener('change', () => {
 for (const el of all("input[name='frames']")) el.addEventListener('change', replan);
 for (const el of all("input[name='fit']")) el.addEventListener('change', () => state.file && loadFile(state.file, false));
 
+/** Highlights the places that take a file while one is dragged over the window. */
 const setDragging = (on: boolean) => {
   if (state.dragging === on) return;
   state.dragging = on;

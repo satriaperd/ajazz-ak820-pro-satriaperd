@@ -1,8 +1,11 @@
+/** The notices in the corner, and the icons they share with the rest of the page. */
 import type { TextKey, Values } from './i18n.ts';
 import { play } from './motion.ts';
 
+/** How a notice looks, and how long it stays. */
 export type Tone = 'good' | 'info' | 'warn' | 'bad';
 
+/** A notice as the app asks for it. The text is a key, so it follows a change of language. */
 export interface Notice {
   tone: Tone;
   key: TextKey;
@@ -10,11 +13,14 @@ export interface Notice {
   action?: { key: TextKey; run: () => void };
 }
 
+/** The icon of each tone. */
 const ICONS: Record<Tone, string> = { good: 'check', info: 'info', warn: 'alert', bad: 'alert' };
 /** Problems stay until closed; confirmations leave on their own. */
 const LIFETIME_MS: Record<Tone, number> = { good: 5000, info: 6000, warn: 12000, bad: Infinity };
+/** More than this would cover the page, so the oldest goes. */
 const MAX_VISIBLE = 3;
 
+/** An icon from the sprite at the top of index.html. */
 export function icon(name: string): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('class', 'icon');
@@ -25,8 +31,10 @@ export function icon(name: string): SVGSVGElement {
   return svg;
 }
 
+/** A notice on the page, and what is needed to rewrite or close it. */
 interface Entry { notice: Notice; el: HTMLElement; write: () => void; stop: () => void }
 
+/** All notices on the page. */
 export class Toasts {
   readonly #host: HTMLElement;
   readonly #t: (key: TextKey, values?: Values) => string;
@@ -37,6 +45,7 @@ export class Toasts {
     this.#t = t;
   }
 
+  /** Adds a notice. */
   show(notice: Notice) {
     // The same message again replaces the old one instead of piling up.
     this.close(notice.key);
@@ -99,6 +108,7 @@ export class Toasts {
     start();
   }
 
+  /** Closes the notice with this text, if there is one. */
   close(key: TextKey) {
     for (const entry of this.#entries.filter((e) => e.notice.key === key)) this.#remove(entry);
   }
@@ -108,10 +118,12 @@ export class Toasts {
     for (const entry of [...this.#entries]) this.#remove(entry);
   }
 
+  /** Writes every open notice in the language now chosen. */
   translate() {
     for (const entry of this.#entries) entry.write();
   }
 
+  /** Lets a notice slide out. */
   #remove(entry: Entry) {
     if (!this.#entries.includes(entry)) return;
     this.#entries = this.#entries.filter((e) => e !== entry);

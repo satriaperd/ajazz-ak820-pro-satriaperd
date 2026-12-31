@@ -1,3 +1,4 @@
+/** Names for HID usages, the numbers keyboards send for keys, and the way from the browser's key names to them. */
 import type { TextKey } from './i18n.ts';
 
 /** `code` is the HID usage of the left key, `bit` its place in a key combination. */
@@ -8,7 +9,9 @@ export const MODS = [
   { bit: 0x08, code: 0xe3, symbol: '⌘', name: 'Command' },
 ];
 
+/** Names for usages that follow each other. */
 const run = (first: number, labels: string[]) => labels.map((label, i) => [first + i, label] as const);
+/** The keys that can be chosen, grouped as in the menus. */
 export const KEY_GROUPS: { title: TextKey; keys: (readonly [usage: number, label: string])[] }[] = [
   { title: 'grpLetters', keys: run(0x04, [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ']) },
   { title: 'grpNumbers', keys: run(0x1e, [...'1234567890']) },
@@ -28,6 +31,7 @@ export const KEY_GROUPS: { title: TextKey; keys: (readonly [usage: number, label
     ],
   },
 ];
+/** The same as a lookup from usage to name. */
 export const KEY_NAMES: ReadonlyMap<number, string> = new Map(KEY_GROUPS.flatMap((group) => group.keys));
 
 /** Name of any key a macro can hold, modifiers included. */
@@ -36,6 +40,7 @@ export function keyName(code: number): string {
   return mod ? `${mod.symbol} ${mod.name}` : (KEY_NAMES.get(code) ?? `#${code}`);
 }
 
+/** The browser's names (`event.code`) that don't follow a pattern, with their usage. */
 const NAMED_CODES: Record<string, number> = {
   Enter: 0x28, Escape: 0x29, Backspace: 0x2a, Tab: 0x2b, Space: 0x2c, Minus: 0x2d, Equal: 0x2e,
   BracketLeft: 0x2f, BracketRight: 0x30, Backslash: 0x31, Semicolon: 0x33, Quote: 0x34, Backquote: 0x35,

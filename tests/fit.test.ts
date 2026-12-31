@@ -1,3 +1,4 @@
+/** Placing pictures that aren't square on the square screen. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { isSquare, placement } from '../src/media/fit.ts';

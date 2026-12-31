@@ -1,7 +1,8 @@
+/** English, with British spelling. The keys come from id.ts. */
 import type { Texts } from '../i18n.ts';
 
 export const en: Texts = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: 'Main menu',
   groupScreen: 'Screen',
   groupKeyboard: 'Keyboard',

@@ -1,3 +1,9 @@
+/**
+ * The key test: press every key once and see that it arrives.
+ *
+ * The browser reports most keys. Fn, media keys and the like never reach it; for those the keyboard's own count of
+ * presses is compared with what the browser saw (ui/key-test.ts).
+ */
 import type { App, PageView } from '../app.ts';
 import { type Jackrabbit, type Keymap, KNOB, MATRIX } from '../protocol/jackrabbit.ts';
 import type { KeySpec } from '../protocol/layout.ts';
@@ -10,14 +16,19 @@ import { KeyboardMap, KNOB_KEY } from '../ui/keyboard-map.ts';
 import { isMac } from '../ui/platform.ts';
 import { pop } from '../ui/motion.ts';
 
+/** How often the keyboard is asked for its count of presses. */
 const LOOK_MS = 250;
 /** Every so many looks, check whether the Win/Mac switch moved: the keys send other codes then. */
 const SWITCH_LOOKS = 8;
+/** Holding Esc this long ends the test. */
 const STOP_MS = 2000;
+/** How long a key stays lit when nobody reports it going up: Caps Lock on a Mac, and keys only the keyboard sees. */
 const TAP_MS = 220;
+/** Codes this file needs by name. */
 const PLAY = 0xae;
 const F1 = 0x3a;
 
+/** Builds the page. */
 export function testPage(app: App): PageView {
   /** The keyboard these results belong to. */
   let owner: Jackrabbit | null | undefined;
@@ -26,7 +37,9 @@ export function testPage(app: App): PageView {
   let ready = false;
   let visible = false;
   let running = false;
+  /** The sentence above the keyboard, and the key it names. */
   let said: { key: TextKey; name?: number } = { key: 'testStart' };
+  /** A key the user clicked to say "I press this one next", for keys that can't be told apart. */
   let picked: number | null = null;
   /** Presses the browser saw, to compare with the keyboard's own count. */
   let seen = 0;
@@ -37,13 +50,16 @@ export function testPage(app: App): PageView {
   /** Changes with every start, so an answer to an earlier one is dropped. */
   let round = 0;
   let stopTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Keys that are down now, and keys that passed. */
   const held = new Set<number>();
   const passed = new Set<number>();
 
   const progress = $<HTMLProgressElement>('test-progress');
   const map = new KeyboardMap($('test-keys'), (key) => pick(key.index), { extra: [KNOB_KEY] });
 
+  /** What the keyboard sends for a key. */
   const codeOf = (key: number) => keymap?.base[MATRIX.get(key)!];
+  /** The name on the drawn key. */
   function nameOf(key: KeySpec) {
     if (key.index === KNOB) return app.t('testKnob');
     const code = codeOf(key.index);
@@ -54,18 +70,21 @@ export function testPage(app: App): PageView {
     return code !== undefined && code !== key.usage ? (KEY_NAMES.get(code) ?? key.label) : key.label;
   }
 
+  /** Treats every key as let go. */
   function release() {
     held.clear();
     waiting = null;
     ignored = [];
   }
 
+  /** Marks a key as working. */
   function pass(key: number) {
     const fresh = !passed.has(key);
     passed.add(key);
     if (fresh && passed.size === plan.keys.length) app.notify('good', 'okTest');
   }
 
+  /** The user clicked a key on the picture. */
   function pick(key: number) {
     if (!plan.keys.includes(key)) return;
     if (!app.board) {
@@ -85,6 +104,7 @@ export function testPage(app: App): PageView {
   const isElsewhere = (event: KeyboardEvent) =>
     !running || document.querySelector('dialog[open], :popover-open') !== null || (event.target instanceof Element && event.target.matches('select, input, textarea'));
 
+  /** A key went down or up in the browser. */
   function press(code: string, down: boolean) {
     const usage = usageFromCode(code);
     if (usage === undefined) return;
@@ -134,12 +154,14 @@ export function testPage(app: App): PageView {
     settle(key);
   }
 
+  /** A press is explained: the key works, and the sentence says so. */
   function settle(key: number) {
     pass(key);
     if (picked === key) picked = null;
     said = picked === null ? { key: 'testLast', name: key } : { key: 'testPress', name: picked };
   }
 
+  /** Takes every key press while the page is open, so none of them does anything else. */
   function onKey(event: KeyboardEvent) {
     if (isElsewhere(event)) return;
     event.preventDefault();
@@ -168,6 +190,7 @@ export function testPage(app: App): PageView {
 
   /* Keys only the keyboard sees */
 
+  /** Compares the counts until another start. */
   async function watch(board: Jackrabbit, mine: number) {
     const hidden = new HiddenPresses();
     const side = board.system;
@@ -199,6 +222,7 @@ export function testPage(app: App): PageView {
     }
   }
 
+  /** The keyboard stopped answering. */
   function fail(error: unknown, board: Jackrabbit) {
     // A keyboard that was unplugged is reported by the app itself.
     if (!visible || app.board !== board) return;
@@ -207,6 +231,7 @@ export function testPage(app: App): PageView {
     stop();
   }
 
+  /** Starts from the beginning, with what the connected keyboard says its keys do. */
   async function start() {
     const board = app.board;
     const mine = ++round;
@@ -236,6 +261,7 @@ export function testPage(app: App): PageView {
     app.render();
   }
 
+  /** Ends the test but keeps the result. */
   function stop() {
     round++;
     clearTimeout(stopTimer);
@@ -261,6 +287,7 @@ export function testPage(app: App): PageView {
   });
 
   let shownPassed = 0;
+  /** Draws the keyboard, the progress and the sentence. */
   function render() {
     const names = new Map<number, string>();
     map.each((key, button) => {

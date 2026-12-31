@@ -1,10 +1,12 @@
 #!/bin/zsh
-# Tes ingatan isi baterai di komputer. Tidak menyentuh keyboard.
+# Tests on this computer how the keyboard remembers its battery charge. Doesn't touch the keyboard. Part of test.sh.
+# Builds simulate-battery.c twice, with our battery.c ("new") and with Jackrabbit's own ("old"): in use on battery
+# both must behave exactly alike. The headers written below stand in for QMK and the hardware.
 set -euo pipefail
 here="${0:A:h}"; qmk="$here/../build/qmk_firmware-ak820pro"; rel=keyboards/a_jazz/ak820pro; kb="$qmk/$rel"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/ak820-baterai.XXXXXX")"; trap 'rm -rf "${tmp:?}"' EXIT
-mkdir -p "$tmp"/{baru,lama}/{bluetooth,graphics,rgb}
-for d in baru lama; do
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/ak820-battery.XXXXXX")"; trap 'rm -rf "${tmp:?}"' EXIT
+mkdir -p "$tmp"/{new,old}/{bluetooth,graphics,rgb}
+for d in new old; do
   cp "$kb"/{battery.c,battery.h,power.c,power.h,battery_tail.h,kb_eeconfig.h} "$tmp/$d/"
   cat > "$tmp/$d/quantum.h" <<'H'
 #pragma once
@@ -40,7 +42,7 @@ H
   cat > "$tmp/$d/rgb_options.h" <<'H'
 #pragma once
 #include "quantum.h"
-/* pilihan warna per efek: di sini selalu pelangi */
+/* the choices per effect: always rainbow here */
 enum { RGB_COLORS_RAINBOW, RGB_COLORS_ONE, RGB_COLORS_GRADIENT };
 static inline uint8_t rgb_matrix_effect_colors(void) { return RGB_COLORS_RAINBOW; }
 static inline rgb_t rgb_options_blend(uint8_t at, uint8_t v) { return (rgb_t){at, v, 0}; }
@@ -76,13 +78,13 @@ uint8_t display_backlight_effective(void);
 uint8_t display_backlight_duty(void);
 H
 done
-git -C "$qmk" show "HEAD:$rel/battery.c" > "$tmp/lama/battery.c"
+git -C "$qmk" show "HEAD:$rel/battery.c" > "$tmp/old/battery.c"
 f=(-std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter)
-cc $f -DSIM_OLD=1 -I"$tmp/lama" "$here/simulasi-baterai.c" "$tmp"/lama/{battery,power}.c -o "$tmp/sim-lama" & a=$!
-cc $f -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$tmp/baru" "$here/simulasi-baterai.c" "$tmp"/baru/{battery,power}.c -o "$tmp/sim-baru"
+cc $f -DSIM_OLD=1 -I"$tmp/old" "$here/simulate-battery.c" "$tmp"/old/{battery,power}.c -o "$tmp/sim-old" & a=$!
+cc $f -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$tmp/new" "$here/simulate-battery.c" "$tmp"/new/{battery,power}.c -o "$tmp/sim-new"
 wait $a
-"$tmp/sim-lama" > "$tmp/lama.txt" & a=$!
-"$tmp/sim-baru" > "$tmp/baru.txt" || { cat "$tmp/baru.txt"; exit 1; }
+"$tmp/sim-old" > "$tmp/old.txt" & a=$!
+"$tmp/sim-new" > "$tmp/new.txt" || { cat "$tmp/new.txt"; exit 1; }
 wait $a
-grep -v '^jejak' "$tmp/baru.txt"
-diff "$tmp/lama.txt" <(grep '^jejak' "$tmp/baru.txt") && echo "ok    pemakaian di baterai sama persis dengan firmware lama"
+grep -v '^trace' "$tmp/new.txt"
+diff "$tmp/old.txt" <(grep '^trace' "$tmp/new.txt") && echo "ok    use on battery is exactly the original firmware's"

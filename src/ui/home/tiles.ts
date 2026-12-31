@@ -1,4 +1,4 @@
-/** Made by firmware/theme/buat-web.py. Don't edit by hand. */
+/** Made by firmware/theme/make-web.py. Don't edit by hand. */
 export const FONTS = {
   icon: { y: 0, w: 16, h: 16 },
   clockS: { y: 16, w: 11, h: 17 },

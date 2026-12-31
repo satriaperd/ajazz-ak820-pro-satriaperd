@@ -1,3 +1,7 @@
+/**
+ * A keyboard with our own firmware, played by the computer. It answers the same reports as the real one, so
+ * the tests can go through jackrabbit.ts from end to end.
+ */
 import { crc8, EFFECTS, MERGED, type RawTransport } from '../src/protocol/jackrabbit.ts';
 import { BANK, bankAt } from '../src/protocol/board-macros.ts';
 import { BODY, buildOptions, DEFAULT_OPTIONS, OPTIONS_AT, readOptions } from '../src/protocol/light-options.ts';

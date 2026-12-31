@@ -1,3 +1,7 @@
+/**
+ * The reasoning behind the key test page: which key a press belongs to, and what to do about keys the browser can't see.
+ * pages/tester.ts draws the page.
+ */
 import { isFnCode, type Keymap, MATRIX } from '../protocol/jackrabbit.ts';
 import { KEYS } from '../protocol/layout.ts';
 
@@ -65,6 +69,7 @@ export class HiddenPresses {
   #start: { presses: number; seen: number } | null = null;
   #pending = 0;
 
+  /** Compares the keyboard's own count of presses with the browser's. True when a key was pressed that the browser didn't see. */
   look(presses: number, seen: number): boolean {
     if (!this.#start) {
       this.#start = { presses, seen };

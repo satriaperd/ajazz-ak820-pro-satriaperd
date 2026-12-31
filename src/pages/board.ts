@@ -1,3 +1,11 @@
+/**
+ * The settings pages for Jackrabbit and our own firmware: home screen, lighting, power, connection, profiles and
+ * diagnostics. They share one file because they share one set of settings.
+ *
+ * The pages show `stored` (read from the keyboard every two seconds) with `draft` (unsaved changes) on top.
+ * Controls in index.html carry `data-field` or `data-choice` with the setting's name and are wired up here in one loop,
+ * so a new setting needs no code of its own. What can be chosen for single effects is a record of its own, `options`.
+ */
 import type { App, Draft, PageView } from '../app.ts';
 import {
   type Battery, BoardError, type Field, FIRST_EFFECTS, type Health, isField, type Jackrabbit, type Link, type Profile, PROFILE_SLOTS, type Settings,
@@ -28,6 +36,7 @@ const COLORS = [[18, 255], [0, 255], [36, 255], [85, 255], [120, 255], [160, 255
 /** Its speed can be set since it can wear any colour. */
 const DIGITAL_RAIN = 20;
 
+/** All lights that aren't in the list. */
 const others = (leds: readonly number[]) => KEYS.flatMap((_, led) => (leds.includes(led) ? [] : [led]));
 /** The tabs of "Two colours": the keys that get the first colour. The user picks the last tab's. */
 const TABS = [
@@ -37,18 +46,22 @@ const TABS = [
   ['pickRows', () => MATRIX_AT.flatMap((at, led) => (Math.floor(at / 15) % 2 ? [led] : []))],
   ['pickCustom', (all: LightOptions) => all.own],
 ] as const satisfies readonly (readonly [TextKey, (all: LightOptions) => readonly number[]])[];
+/** The place of the user's own tab. */
 const CUSTOM = TABS.length - 1;
+/** The lights of the keys with these names. */
 const named = (...labels: string[]) => KEYS.flatMap((key, led) => (labels.includes(key.label) ? [led] : []));
 
 /** What the preview pretends is playing. */
 const SONG = { elapsed: '1:05/3:52', remaining: '-2:47' };
 
+/** What each state of the wireless link is called. */
 const LINK_TEXT = {
   idle: 'linkIdle', linking: 'linkLinking', pairing: 'linkPairing', linked: 'linkLinked', rejected: 'linkRejected',
 } as const satisfies Record<Link['state'], TextKey>;
 
 /** The colour the keyboard's lights give, which leans more to yellow and white than the same numbers on a screen. */
 const css = (hue: number, saturation: number) => `rgb(${onScreen(light(hue, saturation)).join(' ')})`;
+/** The rainbow behind the hue sliders. */
 const HUES = `linear-gradient(to right, ${Array.from({ length: 33 }, (_, i) => css(Math.min(255, i * 8), 255)).join()})`;
 
 /** The time as Jackrabbit's own home screen writes it. */
@@ -68,11 +81,13 @@ const PAGE_OF = (field: Field): TextKey =>
   : ['lights', 'effect', 'hue', 'saturation', 'brightness', 'speed', 'locks', 'charging'].includes(field) ? 'navLighting'
   : 'navHome';
 
+/** Builds the six pages and the draft they share. */
 export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power' | 'link' | 'profiles' | 'diagnostics', PageView>; draft: Draft } {
   let owner: Jackrabbit | null = null;
   /** What the keyboard has, and on top of it what the user changed but didn't save. */
   let stored: Settings | null = null;
   let draft: SettingsDraft = {};
+  /** The settings as the page shows them. */
   const shown = (): Settings | null => stored && { ...stored, ...draft };
   /** The same for single effects; null when the firmware has no such choices, undefined until it was asked. */
   let options: LightOptions | null | undefined;
@@ -87,6 +102,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   let link: Link | null = null;
   let health: Health | null = null;
   let effects: readonly number[] | null = null;
+  /** Which of the six pages is open, and the timers that run meanwhile: looking at the keyboard, and the clock. */
   let page: string | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
   let ticking: ReturnType<typeof setInterval> | undefined;
@@ -97,6 +113,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   let looking = false;
   /** Another look was asked for during one, perhaps for another page. */
   let again = false;
+  /** What the confirmation dialog is about. */
   let asking: { profile: Profile; what: 'rename' | 'delete' | 'overwrite' } | 'reset' | 'health' | null = null;
 
   /* Controls that are built once */
@@ -125,6 +142,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   const strip = $('effect-strip');
   const nudges = [$<HTMLButtonElement>('effect-back'), $<HTMLButtonElement>('effect-next')] as const;
   let stripAt: number | null = null;
+  /** Shows the arrows and the fading edge only where there is more to scroll to. */
   function edges() {
     const left = strip.scrollLeft > 1;
     const right = strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1;
@@ -133,8 +151,10 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     nudges[0].disabled = !left;
     nudges[1].disabled = !right;
   }
+  /** Scrolls the row of effects; `calm` without any movement. */
   const glide = (left: number, calm = false) =>
     strip.scrollTo({ left, behavior: calm || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  /** Brings the chosen effect into the middle of the row. */
   function centerEffect(calm: boolean) {
     const chip = strip.querySelector<HTMLElement>('label:has(:checked)');
     if (chip) glide(chip.offsetLeft - (strip.clientWidth - chip.offsetWidth) / 2, calm);
@@ -145,6 +165,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   // Also runs when the page is opened: until then the row has no width.
   new ResizeObserver(() => centerEffect(true)).observe(strip);
 
+  /** The ready-made colours. */
   const swatches = COLORS.map(([hue, saturation]) => {
     const el = document.createElement('button');
     el.type = 'button';
@@ -156,6 +177,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     return { el, hue, saturation };
   });
 
+  /** Every control that stands for one setting, by its `data-field`. */
   const inputs = all<HTMLInputElement>('input[data-field]').flatMap((input) =>
     isField(input.dataset.field!) ? [{ input, field: input.dataset.field as Field }] : []);
   const valueOf = (input: HTMLInputElement) => (input.type === 'checkbox' ? Number(input.checked) : Number(input.value));
@@ -168,6 +190,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   /* The clock: one setting in the keyboard, two questions on the page */
 
   const secondsSwitch = $<HTMLInputElement>('clock-seconds');
+  /** Puts the format and the seconds together again. */
   const pickClock = () => {
     seconds = secondsSwitch.checked;
     lookAt('clock');
@@ -200,6 +223,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   const optionsOf = (effect = shown()?.effect): EffectOptions | undefined => shownOptions()?.of[effect ?? 0];
   /** The options while they hold the two colours that are shown. */
   const shownPair = () => (shown()?.lights === 1 && shown()?.effect === TWO_COLORS ? shownOptions() : null);
+  /** Changes a copy of the options; the draft goes away when nothing differs any more. */
   function editOptions(change: (options: LightOptions) => void) {
     const now = shownOptions();
     if (!options || !now) return;
@@ -208,6 +232,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     optionsDraft = sameOptions(next, options) ? null : next;
     app.render();
   }
+  /** The same for the options of the chosen effect only. */
   const editEffect = (change: (own: EffectOptions) => void) => {
     const effect = shown()?.effect;
     if (effect !== undefined && optionsOf(effect)) editOptions((all) => change(all.of[effect]!));
@@ -243,6 +268,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     stops.splice(stop, 1);
     stop = Math.max(0, stop - 1);
   }));
+  /** One button per colour of the gradient. All exist from the start; render() hides the ones not in use. */
   const stopButtons = Array.from({ length: MAX_STOPS }, (_, i) => {
     const el = document.createElement('button');
     el.type = 'button';
@@ -272,9 +298,11 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   /* The preview of the home screen */
 
   const canvas = $<HTMLCanvasElement>('home-preview');
+  /** Chooses whether the preview shows the clock or a song. */
   const lookAt = (what: 'clock' | 'song') => check('home-view', what);
   for (const input of all("input[name='home-view']")) input.addEventListener('change', () => drawPreview());
 
+  /** The home screen with the settings now on the page. */
   function homeScreen(): HomeScreen | null {
     const settings = shown();
     if (!settings) return null;
@@ -292,7 +320,9 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     };
   }
 
+  /** So a failing preview is reported once, not every second. */
   let drawFailed = false;
+  /** Draws the preview of the home screen, if that page is open. */
   function drawPreview() {
     if (page !== 'home') return;
     const settings = shown();
@@ -311,6 +341,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
 
   $('home-sync').addEventListener('click', () => void app.syncClock());
 
+  /** What to tell the user about a failure. */
   const reason = (error: unknown): TextKey =>
     !(error instanceof BoardError) ? 'errBoard'
     : error.problem === 'changed' ? 'errBoardChanged'
@@ -318,11 +349,13 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     : error.problem === 'busy' ? 'errBoardBusy'
     : 'errBoard';
 
+  /** Changes settings in the draft. */
   function edit(values: SettingsDraft) {
     draft = editSettings(draft, values, stored);
     app.render();
   }
 
+  /** What waits for Save on these pages. */
   const unsaved: Draft = {
     waiting: () => [...new Set([...inOrder(draft).map(([field]) => PAGE_OF(field)), ...(optionsDraft ? ['navLighting' as const] : [])])].map((key) => app.t(key)),
     async save(board) {
@@ -379,6 +412,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     if (again || before !== changes) void look();
   }
 
+  /** Opens or closes one of the pages. With another keyboard, everything read so far is forgotten. */
   function show(name: string, visible: boolean) {
     clearInterval(timer);
     clearInterval(ticking);
@@ -408,6 +442,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
 
   /* Profiles */
 
+  /** Runs a job that changes the profiles, then reads profiles and settings again. */
   const work = (task: (board: Jackrabbit) => Promise<void>, done: TextKey, values?: Record<string, string>) =>
     app.runBoard('board', $('profile-list'), async (board) => {
       changes++;
@@ -421,12 +456,14 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
 
   const dialog = $<HTMLDialogElement>('ask');
   const askName = $<HTMLInputElement>('ask-name');
+  /** Opens the confirmation dialog. */
   function ask(next: NonNullable<typeof asking>) {
     asking = next;
     askName.value = typeof next === 'object' && next.what === 'rename' ? next.profile.name : '';
     renderAsk();
     dialog.showModal();
   }
+  /** Writes the dialog's question. */
   function renderAsk() {
     if (!asking) return;
     const what = typeof asking === 'string' ? asking : asking.what;
@@ -468,6 +505,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     } else if (what === 'delete') void work((board) => board.deleteProfile(profile), 'okDeleted', { name });
     else void work((board) => board.overwriteProfile(profile), 'okOverwritten', { name });
   });
+  /** Sets the counters back to zero. */
   const clearHealth = () =>
     app.runBoard('board', $('health-list'), async (board) => {
       changes++;
@@ -488,6 +526,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
   });
 
   let listed = '';
+  /** Draws the list of profiles with the buttons for each. */
   function renderProfiles() {
     const list = profiles ?? [];
     $('profile-none').hidden = profiles === null || list.length > 0;
@@ -530,6 +569,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
 
   /* Drawing */
 
+  /** Shows the clock's format and seconds. */
   function renderClock(mode: number, own: boolean) {
     const { format, seconds: withSeconds } = clockParts(shownAs('clock', mode, own));
     const ticks = format === '24' || format === '12';
@@ -541,6 +581,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     for (const input of all<HTMLInputElement>("#board-date input")) input.disabled = !ticks;
   }
 
+  /** Shows the lighting settings; only the controls the chosen effect listens to are visible. */
   function renderLights({ lights, effect, hue, saturation, brightness, speed }: Settings) {
     const on = lights === 1;
     const two = effect === TWO_COLORS;
@@ -608,6 +649,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     return own.stops[stop]!;
   }
 
+  /** Draws the gradient and the colours it is made of. */
   function renderGradient({ stops }: EffectOptions, round: boolean) {
     const colors = Array.from({ length: 33 }, (_, i) => `rgb(${onScreen(blend(stops, round, Math.min(255, i * 8))).join(' ')})`);
     $('gradient-bar').style.background = `linear-gradient(to right, ${colors.join()})`;
@@ -622,6 +664,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     $<HTMLButtonElement>('gradient-remove').hidden = stops.length <= MIN_STOPS;
   }
 
+  /** Draws the counters of the diagnostics page. */
   function renderHealth() {
     const rows: [TextKey, string][] = health
       ? [
@@ -642,6 +685,7 @@ export function boardPages(app: App): { views: Record<'home' | 'lights' | 'power
     $<HTMLButtonElement>('health-reset').disabled = app.job !== null || health === null;
   }
 
+  /** Draws the open page, and the parts all six have in common. */
   function render() {
     const settings = shown();
     const busy = app.job !== null || settings === null;

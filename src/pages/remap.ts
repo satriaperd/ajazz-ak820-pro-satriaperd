@@ -1,3 +1,10 @@
+/**
+ * The "Key functions" page for Jackrabbit and our own firmware: what every key and the knob do, with and without Fn,
+ * for Windows and for Mac.
+ *
+ * Changes are kept as `steps` on top of what the keyboard has. That way each can be undone on its own, and Save only
+ * sends what is really different. pages/keys.ts is the same page for the stock firmware.
+ */
 import type { App, Draft, PageView } from '../app.ts';
 import { BoardError, CAPS_LOCK, capsRoleOf, codeAt, type Jackrabbit, type KeyChange, KNOB, MATRIX, type Wiring } from '../protocol/jackrabbit.ts';
 import type { KeySpec } from '../protocol/layout.ts';
@@ -11,6 +18,7 @@ import { KEY_NAMES } from '../ui/key-names.ts';
 import { KeyboardMap, KNOB_KEY } from '../ui/keyboard-map.ts';
 import { play } from '../ui/motion.ts';
 
+/** What can be done with the knob, each with a function of its own. */
 type Part = 'press' | 'left' | 'right';
 const PARTS = { press: 'knobPress', left: 'knobLeft', right: 'knobRight' } as const satisfies Record<Part, TextKey>;
 
@@ -27,6 +35,7 @@ export interface MacroNames {
   read(): Promise<void>;
 }
 
+/** Builds the page. `keys` lets the macro page read and change the same draft. */
 export function remapPage(app: App, macros: MacroNames): { view: PageView; draft: Draft; keys: KeyDraft } {
   let owner: Jackrabbit | null = null;
   /** What the keyboard has, and the same with the unsaved steps on top: the page shows that. */
@@ -44,19 +53,23 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
   const macroSelect = $<HTMLSelectElement>('remap-macro');
   const mods = all<HTMLInputElement>("input[name='remap-mod']");
 
+  /** Which of the four layers is shown: Windows or Mac, without or with Fn. */
   const withFn = () => checked('remap-layer') === 'fn';
   const layer = () => (checked('remap-side') === 'windows' ? 0 : 2) + (withFn() ? 1 : 0);
+  /** The place of a key in the wiring; for the knob, the chosen part of it. */
   const place = (key: KeySpec): KeyChange['at'] => {
     const part = checked('remap-part') as Part;
     return key.index === KNOB && part !== 'press' ? part : MATRIX.get(key.index)!;
   };
 
+  /** Clicking a key opens it in the editor. */
   const map = new KeyboardMap($('remap-keys'), (key) => {
     selected = key;
     app.render();
     play($('remap-editor'), [{ opacity: 0.3, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], 220);
   }, { extra: [KNOB_KEY] });
 
+  /** Reads all layers from the keyboard. */
   async function look() {
     const board = app.board;
     const mine = ++round;
@@ -81,9 +94,11 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
     app.render();
   }
 
+  /** Applies the steps to what the keyboard has. */
   function draw() {
     wiring = stored && withChanges(stored, steps);
   }
+  /** Adds one change, which Undo takes back as a whole. */
   function step(changes: KeyChange[]) {
     if (!wiring || changes.length === 0) return;
     steps.push(changes);
@@ -97,6 +112,7 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
     return spots.some((at) => codeAt(stored!, layer(), at) !== codeAt(wiring!, layer(), at));
   }
 
+  /** Gives the selected key another function. */
   function assign(code: number) {
     if (!selected || !wiring) return;
     const at = place(selected);
@@ -104,6 +120,7 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
     step([{ layer: layer(), at, code }]);
   }
 
+  /** A key in words, such as "Fn + A". */
   function nameOf(key: KeySpec) {
     const name = key.index === KNOB ? app.t(PARTS[checked('remap-part') as Part]) : key.label;
     return withFn() ? `Fn + ${name}` : name;
@@ -161,6 +178,7 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
     boardSelect.replaceChildren(...BOARD_KEYS.map(([code, name]) => new Option(app.t(name), String(code))));
   }
 
+  /** Shows what the selected key does. */
   function renderEditor(busy: boolean) {
     $('remap-prompt').hidden = selected !== null;
     $('remap-form').hidden = selected === null || !wiring;
@@ -196,6 +214,7 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
     $<HTMLFieldSetElement>('remap-change').disabled = busy;
   }
 
+  /** What waits for Save on this page. */
   const draft: Draft = {
     // Without a keyboard the steps wait for it to come back; then the comparison decides what is left of them.
     waiting: () => (stored && wiring ? keyDifferences(stored, wiring).length : steps.length) > 0 ? [app.t('navKeys')] : [],
@@ -221,6 +240,7 @@ export function remapPage(app: App, macros: MacroNames): { view: PageView; draft
     },
   };
 
+  /** The page as main.ts sees it. */
   const view: PageView = {
     render() {
       const busy = app.job !== null || wiring === null || owner !== app.board;

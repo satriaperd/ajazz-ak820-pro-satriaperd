@@ -1,6 +1,6 @@
-// Keyboard virtual di web app (src/ui/board-effects.ts) lawan kode lampu firmware yang asli, gambar demi gambar.
-// Tidak menyentuh keyboard.
-//   node tes_led.mjs <folder keyboard> <folder sementara>
+// The keyboard drawn by the web app (src/ui/board-effects.ts) against the firmware's real light code, picture by
+// picture: every light must have exactly the same colour. Doesn't touch the keyboard.
+//   node test_led.mjs <keyboard folder> <temporary folder>     (test.sh does this)
 import assert from 'node:assert/strict'; import { execFileSync } from 'node:child_process'; import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { BoardLights } from '../../src/ui/board-effects.ts';
 import { BODY, buildOptions, COLORS_OF, DEFAULT_OPTIONS, REVERSIBLE } from '../../src/protocol/light-options.ts';
@@ -10,7 +10,7 @@ const cut = (s, a, b) => { const i = s.indexOf(a); assert.ok(i >= 0, a); const j
 const { layout, animations } = JSON.parse(file('keyboard.json')).rgb_matrix;
 const on = Object.keys(animations).filter((name) => animations[name]);
 const table = [...file('rgb_effects.c').matchAll(/\{RGB_MATRIX_([A-Z_]+), (\d+), "/g)].map(([, name, id]) => ({ name, id: Number(id) }));
-assert.equal(table.length, on.length + 3 - 2, 'setiap efek yang dirakit punya nomor, kecuali dua yang digabung');
+assert.equal(table.length, on.length + 3 - 2, 'every effect that is built in has a number, except the two that were merged');
 const matrix = Array(90).fill(255); layout.forEach((led, i) => (matrix[led.matrix[0] * 15 + led.matrix[1]] = i));
 const core = readFileSync(`${Q}/quantum/rgb_matrix/rgb_matrix.c`, 'utf8'), power = file('power.c');
 
@@ -65,10 +65,10 @@ uint32_t timer_read(void); uint32_t timer_elapsed(uint16_t t);
 `);
 const anim = (f) => readFileSync(`${Q}/quantum/rgb_matrix/animations/${f}`, 'utf8');
 writeFileSync(`${tmp}/rgb_matrix_effects.inc`, anim('rgb_matrix_effects.inc'));
-// Fungsi di dalam fungsi: GCC mau, clang di Mac tidak. Isinya tetap.
+// Functions inside functions: GCC takes them, clang on the Mac doesn't. What they do stays the same.
 const flow = anim('pixel_flow_anim.h'), nested = /inline uint32_t interval\(void\) \{\s*return (.*);\s*\}/;
 assert.match(flow, nested); writeFileSync(`${tmp}/pixel_flow_anim.h`, flow.replace(nested, '').replace('interval()', `(${flow.match(nested)[1]})`));
-// Versi AVR dari sin8 tidak dipakai chip ini, dan clang menolaknya.
+// This chip doesn't use the AVR version of sin8, and clang refuses it.
 mkdirSync(`${tmp}/lib/lib8tion`, { recursive: true });
 for (const f of ['lib8tion.h', 'math8.h', 'scale8.h', 'random8.h']) writeFileSync(`${tmp}/lib/lib8tion/${f}`, readFileSync(`${Q}/lib/lib8tion/${f}`));
 const trig = readFileSync(`${Q}/lib/lib8tion/trig8.h`, 'utf8');
@@ -76,7 +76,7 @@ writeFileSync(`${tmp}/lib/lib8tion/trig8.h`, trig.replace(cut(trig, 'LIB8STATIC 
 writeFileSync(`${tmp}/rgb_options.c`, file('rgb_options.c'));
 for (const f of ['color.h', 'led_tables.h']) writeFileSync(`${tmp}/${f}`, `#pragma once\n#include "${Q}/quantum/${f}"\n`);
 mkdirSync(`${tmp}/graphics`, { recursive: true });
-// Memori layarnya kosong di sini; pilihannya dimasukkan langsung.
+// The screen's memory is empty here; the choices are put in directly.
 writeFileSync(`${tmp}/graphics/lcd_bus.h`, 'static bool flash_host_writing(void) { return false; } static bool lcd_blit_busy(void) { return false; } static bool flash_busy(void) { return false; } static void flash_read_bytes(uint32_t a, uint8_t *p, uint32_t n) { memset(p, 255, n); } static uint32_t flash_crc32_acc(uint32_t c, uint32_t a, uint32_t n) { return c; }\n');
 for (const f of ['progmem.h', 'util.h']) writeFileSync(`${tmp}/${f}`, '#pragma once\n#include "quantum.h"\n');
 writeFileSync(`${tmp}/led.c`, `#include <stdio.h>
@@ -132,9 +132,9 @@ static void press(uint8_t led) {
 int main(void) {
     int id, h, s, v, sp, led;
     rgb_options_task();
-    while (scanf("%d %d %d %d %d %d", &id, &h, &s, &v, &sp, &led) == 6) {   /* satu gambar per baris; led -1: tidak ada tombol */
+    while (scanf("%d %d %d %d %d %d", &id, &h, &s, &v, &sp, &led) == 6) {   /* one picture per line; led -1: no key */
         if (id == -1) { rand16seed = led; fwrite(use, 1, sizeof *use, stdout); continue; }
-        if (id == -2) {   /* pilihan baru, sudah terbaca dari memori */
+        if (id == -2) {   /* new choices, as if read from memory */
             for (unsigned i = 0; i < sizeof stored; i++) { int b; if (scanf("%d", &b) != 1) return 1; ((uint8_t *)&stored)[i] = b; }
             if (!good()) return 2;
             use = &stored; for_mode = 0;
@@ -154,10 +154,10 @@ int main(void) {
 `);
 execFileSync('cc', ['-std=gnu11', '-g', '-O1', '-w', '-fsanitize=address,undefined', '-fno-sanitize=alignment', '-fno-sanitize-recover=all', `-I${tmp}`, `-I${kb}`, `-I${Q}`, `-I${Q}/quantum/rgb_matrix/animations`, `-I${Q}/quantum/rgb_matrix/animations/runners`, `${tmp}/led.c`, '-o', `${tmp}/led`], { stdio: 'inherit' });
 
-// Semua efek, beberapa warna, kecepatan, dan pilihan per efek, tombol ditekan sesekali; pengaturan juga berubah di tengah jalan.
+// All effects with several colours, speeds and choices, a key now and then, and settings that change on the way.
 let seed = 7; const pick = (n) => (seed = (Math.imul(seed, 48271) >>> 0) % 0x7fffffff) % n;
 const steps = [], bytes = (options) => buildOptions(options).subarray(8, 8 + BODY);
-/** Pilihan acak; putaran pertama memakai bawaan firmware. */
+/** Random choices; the first round uses the firmware's defaults. */
 const chance = (round) => round === 0 ? DEFAULT_OPTIONS : {
   second: Array.from({ length: 81 }, (_, i) => i).filter(() => pick(2)), own: Array.from({ length: 81 }, (_, i) => i).filter(() => pick(2)),
   tab: round % 5, pairs: Array.from({ length: 5 }, () => [0, 1].map(() => [pick(256), [255, 0, 140][pick(3)]])),
@@ -180,16 +180,16 @@ const lines = [`-1 0 0 0 0 ${START}`, ...steps.map(([s, led]) => {
   return `${change}${s.effect} ${s.hue} ${s.saturation} ${s.brightness} ${s.speed} ${led}`;
 })];
 const said = execFileSync(`${tmp}/led`, { input: lines.join('\n'), maxBuffer: 1 << 28 }), want = said.subarray(BODY);
-assert.deepEqual([...said.subarray(0, BODY)], [...bytes(DEFAULT_OPTIONS)], 'pilihan bawaan sama');
+assert.deepEqual([...said.subarray(0, BODY)], [...bytes(DEFAULT_OPTIONS)], 'the defaults are the same');
 assert.equal(want.length, steps.length * 243);
 const lights = new BoardLights(START), wrong = new Map();
 steps.forEach(([set, led], n) => {
   if (led >= 0) lights.press(led, set.effect);
   const got = lights.step(set), at = want.subarray(n * 243, n * 243 + 243);
-  if (Buffer.compare(got, at) && !wrong.has(set.effect)) wrong.set(set.effect, `gambar ${n % 220}, ${JSON.stringify({ ...set, options: set.options.of[set.effect] })}: web ${got.subarray(0, 9)}, firmware ${[...at.subarray(0, 9)]}`);
+  if (Buffer.compare(got, at) && !wrong.has(set.effect)) wrong.set(set.effect, `picture ${n % 220}, ${JSON.stringify({ ...set, options: set.options.of[set.effect] })}: web ${got.subarray(0, 9)}, firmware ${[...at.subarray(0, 9)]}`);
 });
-for (const [id, what] of wrong) console.log(`BEDA  ${table.find((e) => e.id === id).name}: ${what}`);
+for (const [id, what] of wrong) console.log(`DIFFERS  ${table.find((e) => e.id === id).name}: ${what}`);
 assert.equal(wrong.size, 0);
 const lit = table.filter(({ id }) => !steps.some(([s], n) => s.effect === id && want.subarray(n * 243, n * 243 + 243).some(Boolean)));
-assert.deepEqual(lit, [], 'setiap efek menyala');
-console.log(`led: ${table.length} efek, ${steps.length} gambar sama persis dengan firmware`);
+assert.deepEqual(lit, [], 'every effect lights up');
+console.log(`led: ${table.length} effects, ${steps.length} pictures exactly the firmware's`);

@@ -1,7 +1,8 @@
+/** Vietnamese. The keys come from id.ts; hard technical words stay in English. */
 import type { Texts } from '../i18n.ts';
 
 export const vi: Texts = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: 'Menu chính',
   groupScreen: 'Màn hình',
   groupKeyboard: 'Bàn phím',

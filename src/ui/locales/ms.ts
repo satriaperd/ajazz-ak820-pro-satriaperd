@@ -1,7 +1,8 @@
+/** Malay. The keys come from id.ts; hard technical words stay in English. */
 import type { Texts } from '../i18n.ts';
 
 export const ms: Texts = {
-  appTitle: 'AK820 Setup',
+  appTitle: 'Orange Leaf',
   navLabel: 'Menu utama',
   groupScreen: 'Skrin',
   groupKeyboard: 'Papan kekunci',

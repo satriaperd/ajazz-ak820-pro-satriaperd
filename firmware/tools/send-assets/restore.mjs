@@ -1,6 +1,6 @@
-// Mengembalikan setelan lampu, layar, dan jam dari file cadangan (cadangan.mjs), lalu menyamakan jam:
-//   node pulihkan.mjs <file.json>
-// Fungsi tombol, macro, dan profil tidak disentuh.
+// Puts the settings of lights, screen and clock back from a file made by backup.mjs, then sets the time:
+//   node restore.mjs <file.json>
+// Key functions, macros and profiles are left alone.
 import HID from 'node-hid';
 import { readFileSync } from 'node:fs';
 import { Jackrabbit, parseSettings } from '../../../src/protocol/jackrabbit.ts';
@@ -32,7 +32,7 @@ try {
   await board.syncClock();
   const after = await board.settings();
   const wrong = Object.keys(want).filter((f) => after[f] !== want[f]);
-  console.log(wrong.length ? `BEDA: ${wrong}` : 'semua setelan sama dengan cadangan', after);
+  console.log(wrong.length ? `DIFFERS: ${wrong}` : 'every setting is the same as in the backup', after);
   console.log(await board.info(), 'Caps Lock:', await board.capsRole());
   if (wrong.length) process.exitCode = 1;
 } finally { await dev.close(); }
